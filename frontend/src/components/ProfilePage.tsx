@@ -134,8 +134,10 @@ export default function ProfilePage({ user, online, onUpdate, onPasswordChanged,
             <label><span><Phone size={15}/> Téléphone</span><input value={phone} onChange={e=>setPhone(e.target.value)} maxLength={30} placeholder="+223 00 00 00 00" autoComplete="tel"/></label>
           </div>
           <label className="profile-photo-input"><span><Camera size={16}/> Photo de profil</span>
-            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setPhoto(e.target.files?.[0]||null)}/>
-            <small>JPG, PNG ou WebP — 2 Mo maximum.</small></label>
+            <span className="profile-file-trigger"><Camera size={17}/> Choisir une photo</span>
+            <input className="profile-file-input" type="file" accept="image/png,image/jpeg,image/webp"
+              onChange={e=>setPhoto(e.target.files?.[0]||null)}/>
+            <small>{photo?.name||'Aucun fichier choisi'} · JPG, PNG ou WebP (2 Mo maximum)</small></label>
           <div className="profile-readonly"><UserRound size={16}/><span>Identifiant</span><strong>@{user.username}</strong><small>Non modifiable</small></div>
           <button className="btn primary profile-save" type="submit" disabled={saving||!online}>
             <Save size={17}/>{saving?'Enregistrement…':'Enregistrer le profil'}
