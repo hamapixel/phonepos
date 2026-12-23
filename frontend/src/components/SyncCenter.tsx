@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock3, Printer, RefreshCw, ShieldAlert, WifiOff, X } from 'lucide-react'
 import { listOperations, resolveConflict } from '../offline'
-import type { LocalOperation, SyncOutcome } from './offline'
+import type { LocalOperation, SyncOutcome } from '../offline'
 import type { Shop } from '../types'
 import { dateTime, money } from '../api'
 
