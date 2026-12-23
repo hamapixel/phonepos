@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Activity, ArrowDownLeft, ArrowRight, Banknote, Barcode, Box, Boxes, Check,
+  ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, CreditCard, LayoutDashboard,
+  LogOut, Menu, Minus, Moon, PackagePlus, Plus, Printer, ReceiptText, RefreshCw,
+  ScanLine, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Smartphone,
+  Sun, Trash2, Users, Wallet, Wifi, WifiOff, X,
+} from 'lucide-react'
+import Scanner from './components/Scanner'
+import { api, auth, dateTime, json, money, unwrap } from './api'
+import type { CartItem, CatalogItem, Client, Dashboard, Page, Phone, Product, Sale, Shop, User } from './types'
+
+const pages: {id: Page; name: string; icon: typeof ShoppingBag}[] = [
+  {id: 'dashboard', name: 'Tableau de bord', icon: LayoutDashboard},
+  {id: 'pos', name: 'Caisse POS', icon: ShoppingCart},
+  {id: 'stock', name: 'Produits & stock', icon: Boxes},
+  {id: 'clients', name: 'Clients', icon: Users},
+  {id: 'sales', name: 'Factures & ventes', icon: ReceiptText},
+  {id: 'settings', name: 'Paramètres', icon: Settings},
+]
+const defaultShop: Shop = {name:'FoniSugu',phone:'',address:'',footer:'Merci pour votre confiance !'}
+type Notify = (message: string, danger?: boolean) => void
+
+function Logo({compact = false}: {compact?: boolean}) {
+  return <div className="brand"><div className="brand-symbol"><ScanLine size={27} strokeWidth={2.5}/><Smartphone size={15} className="brand-phone"/></div>
+    {!compact && <div className="brand-words"><strong>FoniSugu</strong><span>PHONEPOS</span></div>}</div>
+}
+
+function Login({onSuccess}: {onSuccess:(user:User)=>void}) {
+  const [username,setUsername] = useState('')
+  const [password,setPassword] = useState('')
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  async function submit(e:React.FormEvent) {
+    e.preventDefault();setBusy(true);setError('')
+    try {
+      const result = await api<{token:string;user:User}>('/auth/login/', json({username,password}))
+      auth.setToken(result.token); onSuccess(result.user)
+    } catch(err) {setError((err as Error).message)} finally {setBusy(false)}
+  }
+  return <div className="login-page"><div className="login-art" aria-hidden="true"><div className="art-ring r1"/><div className="art-ring r2"/>
+    <div className="art-phone"><div className="art-notch"/><div className="art-content"><ScanLine size={70}/><span>Scan · Vendre · Gérer</span></div></div>
+    <div className="art-float float-top"><ShieldCheck size={20}/> <span>Stock par IMEI</span></div>
+    <div className="art-float float-bottom"><Check size={20}/> <span>Vente sécurisée</span></div>
+    <div className="art-caption"><p>Une caisse qui va à l’essentiel.</p><span>Rapide. Précise. Élégante.</span></div>
+  </div><div className="login-form-area"><div className="login-box"><Logo/><div className="login-heading"><span className="eyebrow">Bienvenue</span><h1>Content de vous revoir.</h1><p>Connectez-vous pour accéder à votre boutique.</p></div>
+    <form onSubmit={submit} className="login-form"><label>Identifiant<input required autoComplete="username" placeholder="Votre identifiant" value={username} onChange={e=>setUsername(e.target.value)}/></label>
+      <label>Mot de passe<input required type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+      {error && <div className="notice danger"><CircleAlert size={17}/>{error}</div>}
+      <button className="btn primary login-submit" disabled={busy}>{busy?'Connexion…':'Se connecter'} <ArrowRight size={18}/></button></form>
+    <p className="login-foot">© 2026 FoniSugu · Votre commerce, mieux organisé.</p>
+  </div></div></div>
+}
+
+function Receipt({sale,shop,onClose}: {sale:Sale;shop:Shop;onClose:()=>void}) {
+  return <div className="overlay receipt-overlay" role="dialog" aria-modal="true" aria-label="Facture">
+    <div className="receipt-dialog"><div className="modal-head receipt-controls"><h2>Facture {sale.invoice_number}</h2><div className="hstack"><button className="btn primary" onClick={()=>window.print()}><Printer size={17}/> Imprimer</button><button className="icon-button" onClick={onClose} aria-label="Fermer"><X size={20}/></button></div></div>
+      <div className="receipt-paper"><div className="receipt-header">
+        {shop.logo ? <img className="receipt-logo" src={shop.logo} alt="Logo boutique"/> : <div className="receipt-monogram"><Smartphone size={24}/></div>}
+        <h2>{shop.name}</h2><p>{shop.address}</p><p>{shop.phone}</p>
+      </div><div className="receipt-title"><strong>FACTURE DE VENTE</strong><span>{sale.invoice_number}</span></div>
+      <div className="receipt-info"><div><small>Client</small><b>{sale.client_name || 'Client comptoir'}</b></div><div><small>Date</small><b>{dateTime(sale.created_at)}</b></div><div><small>Vendeur</small><b>{sale.cashier_name}</b></div></div>
+      <table className="receipt-table"><thead><tr><th>Article</th><th>Qté</th><th>PU</th><th>Montant</th></tr></thead><tbody>
+        {sale.lines.map((line,i)=><tr key={i}><td><strong>{line.description}</strong>{line.imei && <small>IMEI : {line.imei} · {line.condition}</small>}</td><td>{line.quantity}</td><td>{money(line.unit_price)}</td><td>{money(line.line_total)}</td></tr>)}
+      </tbody></table><div className="receipt-totals"><div><span>Sous-total</span><strong>{money(sale.subtotal)}</strong></div><div><span>Remise</span><strong>{money(sale.discount)}</strong></div><div className="receipt-grand"><span>TOTAL</span><strong>{money(sale.total)}</strong></div><div><span>Montant reçu</span><strong>{money(sale.amount_paid)}</strong></div><div><span>Reste à payer</span><strong>{money(sale.balance)}</strong></div></div>
+      <div className="receipt-footer">{shop.footer || 'Merci pour votre confiance !'}<small>Facture générée par FoniSugu PhonePOS</small></div></div>
+    </div>
+  </div>
+}
+
+function DashboardPage({data,onGo}: {data:Dashboard|null;onGo:(page:Page)=>void}) {
+  const cards = [
+    {label:'Chiffre d’affaires du jour',value:money(data?.revenue_today||0),icon:Wallet,style:'blue'},
+    {label:'Encaissements du jour',value:money(data?.collected_today||0),icon:Banknote,style:'green'},
+    {label:'Créances en cours',value:money(data?.outstanding||0),icon:CreditCard,style:'amber'},
+    {label:'Ventes aujourd’hui',value:String(data?.sales_count||0),icon:ShoppingBag,style:'purple'},
+  ]
+  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Vue d’ensemble</span><h1>Tableau de bord</h1><p>Vos indicateurs commerciaux en un coup d’œil.</p></div><button className="btn primary" onClick={()=>onGo('pos')}><Plus size={18}/> Nouvelle vente</button></div>
+    <div className="stats-grid">{cards.map(card=><div className="stat-card" key={card.label}><div className={`stat-icon ${card.style}`}><card.icon size={22}/></div><div className="stat-label">{card.label}</div><strong>{card.value}</strong><div className="stat-hint">Données confirmées par le serveur</div></div>)}</div>
+    <div className="dash-row"><div className="panel welcome-panel"><span className="eyebrow">Votre activité</span><h2>Tout est prêt pour la prochaine vente.</h2><p>Retrouvez un appareil par son IMEI, ajoutez vos accessoires, encaissez et imprimez une facture.</p><button className="btn white" onClick={()=>onGo('pos')}>Accéder à la caisse <ArrowRight size={18}/></button><div className="welcome-decoration"><Smartphone size={125} strokeWidth={1}/></div></div>
+      <div className="panel stock-health"><h2>État du stock</h2><div className="health-row"><div className="health-icon"><Smartphone size={22}/></div><div>Téléphones disponibles<small>Prêts à vendre</small></div><strong>{data?.phones_available||0}</strong></div>
+        <div className="health-row"><div className="health-icon warn"><Box size={22}/></div><div>Accessoires en alerte<small>À réapprovisionner</small></div><strong>{data?.accessories_low||0}</strong></div>
+        <div className="health-row"><div className="health-icon"><ShoppingBag size={22}/></div><div>Téléphones vendus aujourd’hui<small>Unités individuelles</small></div><strong>{data?.phones_sold_today||0}</strong></div>
+        <button className="btn secondary full" onClick={()=>onGo('stock')}>Consulter le stock <ChevronRight size={16}/></button>
+      </div></div>
+  </div>
+}
+
+function POSPage({clients,onSold,notify}: {clients:Client[];onSold:(sale:Sale)=>void;notify:Notify}) {
+  const [query,setQuery] = useState('')
+  const [items,setItems] = useState<CatalogItem[]>([])
+  const [kind,setKind] = useState<'all'|'phone'|'accessory'>('all')
+  const [cart,setCart] = useState<CartItem[]>([])
+  const [client,setClient] = useState('')
+  const [discount,setDiscount] = useState('0')
+  const [payMode,setPayMode] = useState<'full'|'partial'|'credit'>('full')
+  const [partial,setPartial] = useState('')
+  const [method,setMethod] = useState('cash')
+  const [scanner,setScanner] = useState(false)
+  const [busy,setBusy] = useState(false)
+  const [mobileCart,setMobileCart] = useState(false)
+  const pendingKey = useRef<string|null>(null)
+
+  const search = useCallback(async (q:string) => setItems(await api<CatalogItem[]>(`/catalog/?q=${encodeURIComponent(q)}`)),[])
+  useEffect(()=>{let live=true; const t=setTimeout(()=>{api<CatalogItem[]>(`/catalog/?q=${encodeURIComponent(query)}`).then(x=>{if(live)setItems(x)}).catch(e=>{if(live)notify((e as Error).message,true)})},220);return ()=>{live=false;clearTimeout(t)}},[query])
+  const filtered = items.filter(item=>kind==='all'||item.kind===kind)
+  const subtotal = cart.reduce((sum,item)=>sum+item.price*item.quantity,0)
+  const safeDiscount = Math.max(0,Number(discount)||0)
+  const total = Math.max(0,subtotal-safeDiscount)
+  const paid = payMode==='full' ? total : payMode==='credit'?0:Number(partial)||0
+  const balance = total-paid
+
+  function add(item:CatalogItem) {
+    pendingKey.current=null
+    setCart(prev=>{
+      const found=prev.find(x=>x.key===item.key)
+      if(found){if(item.kind==='phone'||found.quantity>=item.stock){notify('Quantité maximale atteinte.',true);return prev}return prev.map(x=>x.key===item.key?{...x,quantity:x.quantity+1}:x)}
+      return [...prev,{...item,quantity:1}]
+    })
+    notify(`${item.name} ajouté au panier`)
+  }
+  function quantity(key:string,delta:number) {pendingKey.current=null;setCart(prev=>prev.map(x=>x.key===key?{...x,quantity:Math.min(x.stock,Math.max(1,x.quantity+delta))}:x))}
+  function remove(key:string){pendingKey.current=null;setCart(prev=>prev.filter(x=>x.key!==key))}
+  async function read(code:string){setScanner(false);setQuery(code);try{const results=await api<CatalogItem[]>(`/catalog/?q=${encodeURIComponent(code)}`);const match=results.find(x=>x.code===code);if(match)add(match);else notify('Recherche effectuée : vérifiez les résultats.',true)}catch(e){notify((e as Error).message,true)}}
+
+  async function checkout(){
+    if(!cart.length){notify('Ajoutez un produit.',true);return}
+    if(!navigator.onLine){notify('Hors connexion : vente serveur indisponible. Le mode hors ligne sera ajouté dans P04.',true);return}
+    if(!Number.isInteger(safeDiscount)||safeDiscount>subtotal||!Number.isInteger(paid)||paid<0||paid>total){notify('Remise ou versement invalide.',true);return}
+    if(balance>0&&!client){notify('Sélectionnez un client pour enregistrer le reliquat.',true);return}
+    const key=pendingKey.current||crypto.randomUUID();pendingKey.current=key
+    setBusy(true)
+    try{
+      const sale=await api<Sale>('/sales/',json({idempotency_key:key,client:client||null,discount:safeDiscount,amount_paid:paid,method,
+        items:cart.map(x=>({product_id:x.product_id,phone_unit_id:x.phone_unit_id,quantity:x.quantity}))}))
+      pendingKey.current=null;setCart([]);setDiscount('0');setPartial('');setClient('');setPayMode('full');setMobileCart(false)
+      await search(query);onSold(sale);notify(`Vente ${sale.invoice_number} enregistrée`)
+    }catch(e){notify((e as Error).message,true)}finally{setBusy(false)}
+  }
+
+  const cartPanel = <aside className={`pos-cart panel ${mobileCart?'cart-open':''}`}><div className="cart-heading"><div><span className="eyebrow">Encaissement</span><h2>Panier <span className="count-pill">{cart.reduce((n,x)=>n+x.quantity,0)}</span></h2></div><button className="icon-button cart-close" onClick={()=>setMobileCart(false)} aria-label="Fermer le panier"><X size={19}/></button></div>
+    <div className="cart-items">{cart.length===0?<div className="cart-empty"><ShoppingCart size={34}/><strong>Votre panier est vide</strong><p>Ajoutez un article ou scannez un IMEI.</p></div>:cart.map(item=><div className="cart-line" key={item.key}><div className="cart-item-icon">{item.kind==='phone'?<Smartphone size={19}/>:<Box size={19}/>}</div><div className="cart-line-main"><strong>{item.name}</strong><small>{item.kind==='phone'?`IMEI : ${item.code}`:'Accessoire'}</small><span>{money(item.price*item.quantity)}</span></div><div className="cart-tools">{item.kind==='accessory'&&<div className="stepper"><button aria-label="Réduire" onClick={()=>quantity(item.key,-1)}><Minus size={13}/></button><b>{item.quantity}</b><button aria-label="Augmenter" onClick={()=>quantity(item.key,1)}><Plus size={13}/></button></div>}<button className="delete-button" onClick={()=>remove(item.key)} aria-label="Retirer"><Trash2 size={16}/></button></div></div>)}</div>
+    <div className="checkout"><label className="field-label">Client</label><select value={client} onChange={e=>{setClient(e.target.value);pendingKey.current=null}}><option value="">Client comptoir</option>{clients.map(c=><option key={c.id} value={c.id}>{c.name} {c.phone?`(${c.phone})`:''}</option>)}</select>
+      <div className="total-line"><span>Sous-total</span><b>{money(subtotal)}</b></div><div className="total-line"><label htmlFor="discount">Remise (FCFA)</label><input id="discount" type="number" min="0" max={subtotal} step="1" value={discount} onChange={e=>{setDiscount(e.target.value);pendingKey.current=null}}/></div>
+      <div className="grand-total"><span>Total à payer</span><strong>{money(total)}</strong></div>
+      <div className="payment-tabs">{(['full','partial','credit'] as const).map(x=><button key={x} className={payMode===x?'selected':''} onClick={()=>{setPayMode(x);pendingKey.current=null}}>{x==='full'?'Comptant':x==='partial'?'Partiel':'Crédit'}</button>)}</div>
+      {payMode==='partial'&&<label className="field-label">Montant versé<input type="number" min="0" max={total} step="1" value={partial} onChange={e=>{setPartial(e.target.value);pendingKey.current=null}} placeholder="Montant reçu en FCFA"/></label>}
+      {payMode!=='credit'&&<label className="field-label">Moyen de paiement<select value={method} onChange={e=>setMethod(e.target.value)}><option value="cash">Espèces</option><option value="mobile">Mobile Money</option><option value="other">Autre</option></select></label>}
+      <div className="total-line remaining"><span>Reste à payer</span><strong>{money(Math.max(0,balance))}</strong></div>
+      <button className="btn primary full checkout-button" disabled={busy||!cart.length} onClick={()=>void checkout()}><ShieldCheck size={20}/>{busy?'Validation…':'Valider la vente'} <ArrowRight size={17}/></button><p className="small muted center">Stock décrémenté uniquement après validation.</p>
+    </div></aside>
+
+  return <div className="page-section pos-page"><div className="page-head"><div><span className="eyebrow">Espace de vente</span><h1>Caisse POS</h1><p>Scannez, ajoutez, encaissez. C’est tout.</p></div><div className="head-actions"><span className="soft-chip"><ShieldCheck size={16}/> Vente sécurisée</span></div></div>
+    <div className="pos-layout"><main className="pos-products"><div className="search-panel"><Search size={20}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher un téléphone, IMEI ou code-barres…" aria-label="Rechercher un article"/><button className="btn scan-btn" onClick={()=>setScanner(true)}><ScanLine size={19}/><span>Scanner</span></button></div>
+      <div className="catalog-header"><div className="category-tabs"><button className={kind==='all'?'active':''} onClick={()=>setKind('all')}>Tous</button><button className={kind==='phone'?'active':''} onClick={()=>setKind('phone')}><Smartphone size={15}/> Téléphones</button><button className={kind==='accessory'?'active':''} onClick={()=>setKind('accessory')}><Box size={15}/> Accessoires</button></div><span className="muted small">{filtered.length} résultat(s)</span></div>
+      {filtered.length?<div className="catalog-grid">{filtered.map(item=><button className="catalog-card" key={item.key} onClick={()=>add(item)}><div className={`product-icon ${item.kind}`}>
+        {item.kind==='phone'?<Smartphone size={35} strokeWidth={1.5}/>:<Boxes size={35} strokeWidth={1.5}/>}</div><div className="catalog-body"><span className="catalog-type">{item.kind==='phone'?'Téléphone':'Accessoire'} · {item.stock} disponible{item.stock>1?'s':''}</span><strong title={item.name}>{item.name}</strong><small title={item.detail}>{item.detail}</small><div className="catalog-bottom"><b>{money(item.price)}</b><span className="round-plus"><Plus size={17}/></span></div></div></button>)}</div>:<div className="empty-state"><Search size={31}/><h3>Aucun produit disponible</h3><p>Essayez un autre terme ou ajoutez des articles dans le stock.</p></div>}
+    </main>{cartPanel}</div>
+    <button className="mobile-cart-button" onClick={()=>setMobileCart(true)}><ShoppingCart size={20}/><span>Panier ({cart.length})</span><strong>{money(total)}</strong></button>
+    {mobileCart&&<button className="mobile-cart-shade" onClick={()=>setMobileCart(false)} aria-label="Fermer le panier"/>}
+    {scanner&&<Scanner onRead={code=>void read(code)} onClose={()=>setScanner(false)}/>}
+  </div>
+}
+
+function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[];phones:Phone[];onRefresh:()=>Promise<void>;notify:Notify;owner:boolean}) {
+  const [mode,setMode]=useState<'product'|'unit'|'inspect'|'adjust'|null>(null)
+  const [form,setForm]=useState<Record<string,string>>({kind:'phone',name:'',sale_price:'',purchase_price:'0',stock_quantity:'0',condition:'new',product:'',imei1:'',imei2:'',battery_health:'',original_screen:'true',inspection_notes:'',delta:'',reason:''})
+  const [selected,setSelected]=useState<Phone|null>(null)
+  const [adjustProduct,setAdjustProduct]=useState<Product|null>(null)
+  const [busy,setBusy]=useState(false)
+  const update=(field:string,value:string)=>setForm(x=>({...x,[field]:value}))
+  const phoneProducts=products.filter(x=>x.kind==='phone')
+  async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);try{
+    if(mode==='product')await api('/products/',json({kind:form.kind,name:form.name,brand:'',model:'',storage:'',color:'',condition:form.condition,sale_price:Number(form.sale_price),purchase_price:Number(form.purchase_price),stock_quantity:form.kind==='accessory'?Number(form.stock_quantity):0}))
+    if(mode==='unit')await api('/phones/',json({product:Number(form.product),imei1:form.imei1,imei2:form.imei2||null}))
+    if(mode==='inspect'&&selected)await api(`/phones/${selected.id}/inspect/`,json({battery_health:Number(form.battery_health),original_screen:form.original_screen==='true',inspection_notes:form.inspection_notes}))
+    if(mode==='adjust'&&adjustProduct)await api(`/products/${adjustProduct.id}/stock/`,json({delta:Number(form.delta),reason:form.reason}))
+    notify('Opération enregistrée.');setMode(null);await onRefresh()
+  }catch(err){notify((err as Error).message,true)}finally{setBusy(false)}}
+  function openUnit(){setForm(x=>({...x,product:phoneProducts[0]?.id?.toString()||'',imei1:'',imei2:''}));setMode('unit')}
+  function openInspect(unit:Phone){setSelected(unit);setForm(x=>({...x,battery_health:unit.battery_health?.toString()||'',original_screen:'true',inspection_notes:''}));setMode('inspect')}
+  function openAdjust(product:Product){setAdjustProduct(product);setForm(x=>({...x,delta:'',reason:''}));setMode('adjust')}
+  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Catalogue & inventaire</span><h1>Produits & stock</h1><p>Un IMEI par téléphone. Quantités contrôlées pour les accessoires.</p></div>{owner&&<div className="head-actions"><button className="btn secondary" onClick={openUnit} disabled={!phoneProducts.length}><ScanLine size={17}/> Ajouter un IMEI</button><button className="btn primary" onClick={()=>{setMode('product');update('name','')}}><Plus size={18}/> Nouveau produit</button></div>}</div>
+    <div className="panel table-panel"><div className="table-title"><h2>Catalogue</h2><span className="muted">{products.length} références</span></div><div className="responsive-table"><table><thead><tr><th>Produit</th><th>Type</th><th>Prix de vente</th><th>Disponible</th>{owner&&<th>Action</th>}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.brand} {p.storage} {p.condition!=='new'?`· ${p.condition}`:''}</small></td><td><span className="tag">{p.kind==='phone'?'Téléphone':'Accessoire'}</span></td><td>{money(p.sale_price)}</td><td><span className={`qty-tag ${p.available_quantity===0?'zero':''}`}>{p.available_quantity}</span></td>{owner&&<td>{p.kind==='accessory'&&<button className="btn tiny secondary" onClick={()=>openAdjust(p)}>Ajuster stock</button>}</td>}</tr>)}</tbody></table></div>{!products.length&&<div className="empty-state compact">Créez votre premier produit pour commencer.</div>}</div>
+    <div className="panel table-panel"><div className="table-title"><h2>Appareils par IMEI</h2><span className="muted">{phones.length} appareils affichés</span></div><div className="responsive-table"><table><thead><tr><th>Appareil</th><th>IMEI</th><th>État</th><th>Statut</th>{owner&&<th>Inspection</th>}</tr></thead><tbody>{phones.map(p=><tr key={p.id}><td><strong>{p.product_name}</strong></td><td className="mono">{p.imei1}</td><td>{p.condition}</td><td><span className={`status ${p.status==='available'?'good':p.status==='sold'?'neutral':'warn'}`}>{p.status==='available'?'Disponible':p.status==='sold'?'Vendu':p.status==='inspection'?'À inspecter':p.status}</span></td>{owner&&<td>{p.status==='inspection'&&<button className="btn tiny secondary" onClick={()=>openInspect(p)}><ClipboardCheck size={15}/> Inspecter</button>}</td>}</tr>)}</tbody></table></div>{!phones.length&&<div className="empty-state compact">Aucun téléphone enregistré.</div>}</div>
+    {mode&&<div className="overlay" role="dialog" aria-modal="true"><div className="modal"><div className="modal-head"><div><span className="eyebrow">Gestion du stock</span><h2>{mode==='product'?'Nouveau produit':mode==='unit'?'Ajouter un téléphone':mode==='inspect'?'Inspection de l’appareil':'Ajustement de stock'}</h2></div><button className="icon-button" onClick={()=>setMode(null)} aria-label="Fermer"><X size={20}/></button></div><form onSubmit={e=>void submit(e)} className="form-stack">
+      {mode==='product'&&<><label>Type de produit<select value={form.kind} onChange={e=>update('kind',e.target.value)}><option value="phone">Téléphone</option><option value="accessory">Accessoire</option></select></label><label>Désignation<input value={form.name} onChange={e=>update('name',e.target.value)} required placeholder="iPhone 13 · 128 Go"/></label><div className="form-grid"><label>Prix d’achat (FCFA)<input type="number" min="0" step="1" required value={form.purchase_price} onChange={e=>update('purchase_price',e.target.value)}/></label><label>Prix de vente (FCFA)<input type="number" min="0" step="1" required value={form.sale_price} onChange={e=>update('sale_price',e.target.value)}/></label></div>{form.kind==='phone'?<label>État<select value={form.condition} onChange={e=>update('condition',e.target.value)}><option value="new">Neuf</option><option value="used">Occasion</option><option value="refurbished">Reconditionné</option></select></label>:<label>Quantité initiale<input type="number" min="0" step="1" value={form.stock_quantity} onChange={e=>update('stock_quantity',e.target.value)}/></label>}</>}
+      {mode==='unit'&&<><label>Modèle<select required value={form.product} onChange={e=>update('product',e.target.value)}>{phoneProducts.map(p=><option value={p.id} key={p.id}>{p.name} · {p.condition}</option>)}</select></label><label>IMEI 1 (15 chiffres)<input required inputMode="numeric" pattern="[0-9]{15}" maxLength={15} value={form.imei1} onChange={e=>update('imei1',e.target.value)} placeholder="490154203237518"/></label><label>IMEI 2 (facultatif)<input inputMode="numeric" pattern="[0-9]{15}" maxLength={15} value={form.imei2} onChange={e=>update('imei2',e.target.value)}/></label><p className="notice">Les téléphones d’occasion ou reconditionnés seront bloqués à la vente avant inspection.</p></>}
+      {mode==='inspect'&&<><p className="notice">{selected?.product_name} · IMEI {selected?.imei1}</p><label>Santé de la batterie (%)<input type="number" min="0" max="100" step="1" required value={form.battery_health} onChange={e=>update('battery_health',e.target.value)}/></label><label>Écran d’origine ?<select value={form.original_screen} onChange={e=>update('original_screen',e.target.value)}><option value="true">Oui</option><option value="false">Non</option></select></label><label>Constats / défauts<textarea value={form.inspection_notes} onChange={e=>update('inspection_notes',e.target.value)} rows={3} placeholder="Résultat du contrôle"/></label></>}
+      {mode==='adjust'&&<><p className="notice">{adjustProduct?.name} · Stock actuel : {adjustProduct?.stock_quantity}</p><label>Variation (+ entrée / − sortie)<input type="number" step="1" required value={form.delta} onChange={e=>update('delta',e.target.value)} placeholder="Ex. 10 ou -2"/></label><label>Motif<input required minLength={3} value={form.reason} onChange={e=>update('reason',e.target.value)} placeholder="Réapprovisionnement, inventaire…"/></label></>}
+      <button className="btn primary full" type="submit" disabled={busy}>{busy?'Enregistrement…':'Enregistrer'}</button>
+    </form></div></div>}
+  </div>
+}
+
+function ClientsPage({clients,onRefresh,notify}: {clients:Client[];onRefresh:()=>Promise<void>;notify:Notify}) {
+  const [show,setShow]=useState(false)
+  const [name,setName]=useState('')
+  const [phone,setPhone]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [query,setQuery]=useState('')
+  async function create(e:React.FormEvent){e.preventDefault();setBusy(true);try{await api('/clients/',json({name,phone}));notify('Client ajouté.');setShow(false);setName('');setPhone('');await onRefresh()}catch(err){notify((err as Error).message,true)}finally{setBusy(false)}}
+  const filtered=clients.filter(c=>(c.name+' '+c.phone).toLowerCase().includes(query.toLowerCase()))
+  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Relation client</span><h1>Clients & reliquats</h1><p>Chaque dette est conservée sur sa facture d’origine.</p></div><button className="btn primary" onClick={()=>setShow(true)}><Plus size={17}/> Nouveau client</button></div>
+    <div className="panel table-panel"><div className="table-toolbar"><div className="search-inline"><Search size={18}/><input placeholder="Rechercher un client…" value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="muted small">{filtered.length} clients</span></div><div className="responsive-table"><table><thead><tr><th>Client</th><th>Téléphone</th><th>Factures impayées</th><th>Dette totale</th></tr></thead><tbody>
+      {filtered.map(c=>{const unpaid=c.unpaid_invoices;return <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.phone||'—'}</td><td>{unpaid.length?unpaid.map(s=><div className="debt-invoice" key={s.id}>{s.number} · {money(s.balance)}</div>):<span className="muted">Aucune</span>}</td><td><b>{money(c.debt_total)}</b></td></tr>})}
+    </tbody></table></div>{!clients.length&&<div className="empty-state compact">Aucun client pour le moment.</div>}</div>
+    {show&&<div className="overlay" role="dialog" aria-modal="true"><div className="modal"><div className="modal-head"><h2>Nouveau client</h2><button className="icon-button" onClick={()=>setShow(false)} aria-label="Fermer"><X size={20}/></button></div><form className="form-stack" onSubmit={e=>void create(e)}><label>Nom du client<input required value={name} onChange={e=>setName(e.target.value)} placeholder="Nom et prénom"/></label><label>Téléphone<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="Numéro de téléphone"/></label><button className="btn primary full" disabled={busy}>Enregistrer</button></form></div></div>}
+  </div>
+}
+
+function SalesPage({sales,onRefresh,onReceipt,notify}: {sales:Sale[];onRefresh:()=>Promise<void>;onReceipt:(sale:Sale)=>void;notify:Notify}) {
+  const [selected,setSelected]=useState<Sale|null>(null)
+  const [amount,setAmount]=useState('')
+  const [method,setMethod]=useState('cash')
+  const [busy,setBusy]=useState(false)
+  const [query,setQuery]=useState('')
+  const shown=sales.filter(s=>(s.invoice_number+' '+s.client_name).toLowerCase().includes(query.toLowerCase()))
+  async function pay(e:React.FormEvent){e.preventDefault();if(!selected)return;setBusy(true);try{const sale=await api<Sale>(`/sales/${selected.id}/payments/`,json({amount:Number(amount),method}));notify('Versement enregistré sur cette facture.');setSelected(sale);setAmount('');await onRefresh()}catch(err){notify((err as Error).message,true)}finally{setBusy(false)}}
+  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Historique des transactions</span><h1>Factures & ventes</h1><p>Suivi des ventes et encaissements par facture.</p></div></div>
+    <div className="panel table-panel"><div className="table-toolbar"><div className="search-inline"><Search size={18}/><input placeholder="Facture ou client…" value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="muted small">{shown.length} factures</span></div><div className="responsive-table"><table><thead><tr><th>Facture</th><th>Date</th><th>Client</th><th>Montant</th><th>Reliquat</th><th>Action</th></tr></thead><tbody>{shown.map(s=><tr key={s.id}><td><strong className="mono">{s.invoice_number}</strong></td><td>{dateTime(s.created_at)}</td><td>{s.client_name}</td><td>{money(s.total)}</td><td><span className={`status ${Number(s.balance)===0?'good':'warn'}`}>{money(s.balance)}</span></td><td><button className="btn tiny secondary" onClick={()=>{setSelected(s);setAmount('')}}>Détails <ChevronRight size={14}/></button></td></tr>)}</tbody></table></div>{!shown.length&&<div className="empty-state compact">Aucune vente trouvée.</div>}</div>
+    {selected&&<div className="overlay" role="dialog" aria-modal="true"><div className="modal"><div className="modal-head"><div><span className="eyebrow">Détail de facture</span><h2>{selected.invoice_number}</h2></div><button className="icon-button" onClick={()=>setSelected(null)} aria-label="Fermer"><X size={20}/></button></div><div className="sale-detail"><p><b>Client :</b> {selected.client_name}</p><p><b>Date :</b> {dateTime(selected.created_at)}</p>{selected.lines.map((l,i)=><div className="sale-detail-line" key={i}><span>{l.description} × {l.quantity}<small>{l.imei&&`IMEI ${l.imei}`}</small></span><b>{money(l.line_total)}</b></div>)}<div className="grand-total"><span>Total</span><strong>{money(selected.total)}</strong></div><div className="total-line"><span>Encaissé</span><strong>{money(selected.amount_paid)}</strong></div><div className="total-line"><span>Reste</span><strong>{money(selected.balance)}</strong></div>
+      <button className="btn secondary full" onClick={()=>onReceipt(selected)}><Printer size={17}/> Imprimer la facture</button>
+      {Number(selected.balance)>0&&<form className="payment-form" onSubmit={e=>void pay(e)}><h3>Enregistrer un versement</h3><label>Montant à encaisser<input type="number" required min="1" max={selected.balance} step="1" value={amount} onChange={e=>setAmount(e.target.value)}/></label><label>Moyen<select value={method} onChange={e=>setMethod(e.target.value)}><option value="cash">Espèces</option><option value="mobile">Mobile Money</option><option value="other">Autre</option></select></label><button className="btn primary full" disabled={busy}>{busy?'Enregistrement…':'Enregistrer ce paiement'}</button></form>}
+    </div></div></div>}
+  </div>
+}
+
+function SettingsPage({shop,onRefresh,notify,owner,theme,setTheme}: {shop:Shop;onRefresh:()=>Promise<void>;notify:Notify;owner:boolean;theme:string;setTheme:(t:string)=>void}) {
+  const [name,setName]=useState(shop.name)
+  const [phone,setPhone]=useState(shop.phone)
+  const [address,setAddress]=useState(shop.address)
+  const [footer,setFooter]=useState(shop.footer)
+  const [logo,setLogo]=useState<File|null>(null)
+  const [busy,setBusy]=useState(false)
+  useEffect(()=>{setName(shop.name);setPhone(shop.phone);setAddress(shop.address);setFooter(shop.footer)},[shop])
+  async function save(e:React.FormEvent){e.preventDefault();setBusy(true);try{const form=new FormData();form.append('name',name);form.append('phone',phone);form.append('address',address);form.append('footer',footer);if(logo)form.append('logo',logo);await api('/settings/',{method:'PATCH',body:form});notify('Paramètres enregistrés.');setLogo(null);await onRefresh()}catch(err){notify((err as Error).message,true)}finally{setBusy(false)}}
+  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Personnalisation</span><h1>Paramètres</h1><p>Votre boutique, votre image, votre confort.</p></div></div><div className="settings-grid"><div className="panel settings-panel"><h2>Apparence</h2><p className="muted">Choisissez le thème qui vous convient.</p><div className="theme-picker"><button className={theme==='light'?'selected':''} onClick={()=>setTheme('light')}><Sun size={21}/> Clair</button><button className={theme==='dark'?'selected':''} onClick={()=>setTheme('dark')}><Moon size={21}/> Sombre</button><button className={theme==='system'?'selected':''} onClick={()=>setTheme('system')}><Activity size={21}/> Auto</button></div></div>
+      <div className="panel settings-panel"><h2>Informations boutique</h2><p className="muted">Ces informations apparaissent sur vos factures.</p><form onSubmit={e=>void save(e)} className="form-stack"><label>Nom commercial<input required disabled={!owner} value={name} onChange={e=>setName(e.target.value)}/></label><label>Téléphone<input disabled={!owner} value={phone} onChange={e=>setPhone(e.target.value)}/></label><label>Adresse<input disabled={!owner} value={address} onChange={e=>setAddress(e.target.value)}/></label><label>Message en bas des factures<input disabled={!owner} value={footer} onChange={e=>setFooter(e.target.value)}/></label>{owner&&<label>Logo de la boutique <small>(PNG ou JPG)</small><input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setLogo(e.target.files?.[0]||null)}/></label>}{shop.logo&&<img src={shop.logo} className="settings-logo" alt="Logo actuel"/>}{owner&&<button className="btn primary" disabled={busy}>{busy?'Enregistrement…':'Enregistrer les modifications'}</button>}</form></div>
+      <div className="panel settings-panel"><h2>Synchronisation</h2><p className="muted">La V1 fonctionne avec une connexion serveur. La vente totalement hors ligne et la résolution des conflits arrivent dans la phase P04.</p><div className="notice"><Wifi size={17}/> Les ventes ne sont pas validées sans accès au serveur.</div></div></div>
+  </div>
+}
+
+export default function App(){
+  const [user,setUser]=useState<User|null>(null)
+  const [loading,setLoading]=useState(Boolean(auth.getToken()))
+  const [page,setPage]=useState<Page>('pos')
+  const [sidebar,setSidebar]=useState(false)
+  const [collapsed,setCollapsed]=useState(false)
+  const [online,setOnline]=useState(navigator.onLine)
+  const [theme,setTheme]=useState(localStorage.getItem('fonisugu_theme')||'system')
+  const [notice,setNotice]=useState<{message:string;danger:boolean}|null>(null)
+  const [products,setProducts]=useState<Product[]>([])
+  const [phones,setPhones]=useState<Phone[]>([])
+  const [clients,setClients]=useState<Client[]>([])
+  const [sales,setSales]=useState<Sale[]>([])
+  const [dash,setDash]=useState<Dashboard|null>(null)
+  const [shop,setShop]=useState<Shop>(defaultShop)
+  const [receipt,setReceipt]=useState<Sale|null>(null)
+  const owner=user?.role==='owner'
+  const notify:Notify=useCallback((message,danger=false)=>setNotice({message,danger}),[])
+
+  useEffect(()=>{const x=()=>setOnline(navigator.onLine);window.addEventListener('online',x);window.addEventListener('offline',x);return()=>{window.removeEventListener('online',x);window.removeEventListener('offline',x)}},[])
+  useEffect(()=>{localStorage.setItem('fonisugu_theme',theme);const dark=theme==='dark'||(theme==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';const mq=window.matchMedia('(prefers-color-scheme: dark)');const fn=()=>{if(theme==='system')document.documentElement.dataset.theme=mq.matches?'dark':'light'};mq.addEventListener('change',fn);return()=>mq.removeEventListener('change',fn)},[theme])
+  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(null),4200);return()=>clearTimeout(t)},[notice])
+  useEffect(()=>{const expired=()=>{setUser(null);notify('Session expirée. Reconnectez-vous.',true)};window.addEventListener('fonisugu:expired',expired);return()=>window.removeEventListener('fonisugu:expired',expired)},[notify])
+  useEffect(()=>{if(!auth.getToken()){setLoading(false);return}api<User>('/auth/me/').then(u=>{setUser(u);setPage(u.role==='owner'?'dashboard':'pos')}).catch(()=>auth.clear()).finally(()=>setLoading(false))},[])
+
+  const refresh=useCallback(async()=>{
+    if(!user)return
+    try{
+      const [p,u,c,s,b,h]=await Promise.all([
+        api<Product[]|{results:Product[]}>('/products/'),
+        api<Phone[]|{results:Phone[]}>('/phones/'),
+        api<Client[]|{results:Client[]}>('/clients/'),
+        api<Sale[]>('/sales/'),
+        user.role==='owner'?api<Dashboard>('/dashboard/'):Promise.resolve(null),
+        api<Shop>('/settings/'),
+      ])
+      setProducts(unwrap(p));setPhones(unwrap(u));setClients(unwrap(c));setSales(s);setDash(b);setShop(h)
+    }catch(e){notify((e as Error).message,true)}
+  },[user,notify])
+  useEffect(()=>{void refresh()},[refresh])
+  function login(u:User){setUser(u);setPage(u.role==='owner'?'dashboard':'pos')}
+  function logout(){auth.clear();setUser(null);setReceipt(null)}
+  function go(p:Page){setPage(p);setSidebar(false)}
+  function sold(s:Sale){setReceipt(s);void refresh()}
+
+  if(loading)return <div className="loading-screen"><Logo/><RefreshCw className="spinner"/></div>
+  if(!user)return <Login onSuccess={login}/>
+  const title=pages.find(x=>x.id===page)?.name||'FoniSugu'
+  const visiblePages=pages.filter(p=>owner||p.id!=='dashboard')
+
+  return <div className={`app-shell ${collapsed?'nav-collapsed':''}`}>
+    {sidebar&&<button className="sidebar-scrim" onClick={()=>setSidebar(false)} aria-label="Fermer le menu"/>}
+    <aside className={`sidebar ${sidebar?'open':''}`}><div className="sidebar-top"><Logo compact={collapsed}/><button className="collapse-trigger" onClick={()=>setCollapsed(!collapsed)} aria-label="Réduire le menu"><Menu size={19}/></button></div><div className="sidebar-group"><span className="nav-label">ESPACE BOUTIQUE</span><nav>{visiblePages.map(p=><button title={p.name} key={p.id} onClick={()=>go(p.id)} className={`nav-item ${page===p.id?'active':''}`}><p.icon size={20}/><span>{p.name}</span>{page===p.id&&<span className="nav-dot"/>}</button>)}</nav></div>
+      <div className="sidebar-bottom"><div className="side-help"><div className="side-help-icon"><ShieldCheck size={21}/></div><strong>FoniSugu POS</strong><p>Chaque IMEI et chaque facture sont tracés.</p></div><button className="nav-item logout" onClick={logout}><LogOut size={19}/><span>Déconnexion</span></button></div></aside>
+    <div className="main-area"><header className="topbar"><div className="top-left"><button className="icon-button menu-mobile" onClick={()=>setSidebar(true)} aria-label="Ouvrir le menu"><Menu size={22}/></button><div className="breadcrumbs">Boutique <ChevronRight size={15}/> <b>{title}</b></div></div><div className="top-actions"><div className={`connection ${online?'connected':'disconnected'}`}>{online?<Wifi size={16}/>:<WifiOff size={16}/>}<span>{online?'Connecté':'Hors ligne'}</span></div><button className="theme-toggle" title="Changer le thème" onClick={()=>setTheme(theme==='light'?'dark':theme==='dark'?'system':'light')}>{theme==='dark'?<Moon size={18}/>:theme==='light'?<Sun size={18}/>:<Activity size={18}/>}</button><div className="user-avatar">{user.username.slice(0,2).toUpperCase()}</div><div className="user-top"><strong>{user.username}</strong><span>{owner?'Propriétaire':user.role==='seller'?'Vendeur':user.role}</span></div><ChevronDown size={15} className="muted user-chevron"/></div></header>
+      <div className="page-wrapper">{page==='dashboard'&&(owner?<DashboardPage data={dash} onGo={go}/>:<div className="notice danger">Accès réservé au propriétaire.</div>)}
+        {page==='pos'&&<POSPage clients={clients} onSold={sold} notify={notify}/>}
+        {page==='stock'&&<StockPage products={products} phones={phones} onRefresh={refresh} notify={notify} owner={owner}/>}
+        {page==='clients'&&<ClientsPage clients={clients} onRefresh={refresh} notify={notify}/>}
+        {page==='sales'&&<SalesPage sales={sales} onRefresh={refresh} onReceipt={setReceipt} notify={notify}/>}
+        {page==='settings'&&<SettingsPage shop={shop} onRefresh={refresh} notify={notify} owner={owner} theme={theme} setTheme={setTheme}/>}
+      </div></div>
+    {receipt&&<Receipt sale={receipt} shop={shop} onClose={()=>setReceipt(null)}/>}
+    {notice&&<div role="status" className={`toast ${notice.danger?'toast-danger':''}`}><span>{notice.danger?<CircleAlert size={20}/>:<Check size={20}/>}</span>{notice.message}<button className="icon-button" onClick={()=>setNotice(null)} aria-label="Fermer"><X size={16}/></button></div>}
+  </div>
+}
