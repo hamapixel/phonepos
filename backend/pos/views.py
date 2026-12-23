@@ -1,7 +1,9 @@
 import uuid
 from decimal import Decimal
-from django.contrib.auth import authenticate
+from django.contrib.auth import authenticate, password_validation
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.core.paginator import Paginator, EmptyPage
 from django.db.models import F, Q, Sum, Count, DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -10,12 +12,13 @@ from rest_framework.authtoken.models import Token
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.parsers import JSONParser, MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from .models import Client, Payment, PhoneUnit, Product, Sale, ShopSettings, StockMovement
+from .models import Client, Payment, PhoneUnit, Product, Sale, ShopSettings, StockMovement, UserProfile
 from .permissions import OwnerOnly, SellerOrOwner, is_owner
-from .serializers import ClientSerializer, PhoneUnitSerializer, ProductSerializer, SaleSerializer, ShopSerializer
+from .serializers import ClientSerializer, PhoneUnitSerializer, ProductSerializer, SaleSerializer, ShopSerializer, AccountProfileSerializer, PasswordChangeSerializer
 from .services import make_sale, money, record_payment
 
 
@@ -25,25 +28,88 @@ class HealthView(APIView):
         return Response({'status': 'ok'})
 
 
+def current_user_data(user):
+    profile = getattr(user, 'pos_profile', None)
+    return {
+        'id': user.pk,
+        'username': user.username,
+        'role': 'owner' if user.is_superuser else (profile.role if profile else 'unassigned'),
+        'first_name': user.first_name,
+        'last_name': user.last_name,
+        'email': user.email,
+        'phone': profile.phone if profile else '',
+        'photo': profile.photo.url if profile and profile.photo else None,
+    }
+
+
 class LoginView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'login'
+
     def post(self, request):
         user = authenticate(username=request.data.get('username', ''), password=request.data.get('password', ''))
         if not user or not user.is_active:
             return Response({'detail': 'Identifiants incorrects.'}, status=400)
         token, _ = Token.objects.get_or_create(user=user)
-        profile = getattr(user, 'pos_profile', None)
-        return Response({'token': token.key, 'user': {'id': user.pk, 'username': user.username,
-            'role': 'owner' if user.is_superuser else (profile.role if profile else 'unassigned')}})
+        return Response({'token': token.key, 'user': current_user_data(user)})
 
 
 class MeView(APIView):
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
     def get(self, request):
-        profile = getattr(request.user, 'pos_profile', None)
-        return Response({'id': request.user.pk, 'username': request.user.username,
-            'role': 'owner' if request.user.is_superuser else (profile.role if profile else 'unassigned')})
+        return Response(current_user_data(request.user))
+
+    def patch(self, request):
+        serializer = AccountProfileSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user = request.user
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        user_fields = []
+        for field in ('first_name', 'last_name', 'email'):
+            if field in data:
+                setattr(user, field, data[field])
+                user_fields.append(field)
+        if user_fields:
+            user.save(update_fields=user_fields)
+        profile_fields = []
+        for field in ('phone', 'photo'):
+            if field in data:
+                setattr(profile, field, data[field])
+                profile_fields.append(field)
+        if profile_fields:
+            profile.save(update_fields=profile_fields)
+        return Response(current_user_data(user))
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
+
+    def post(self, request):
+        serializer = PasswordChangeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user = request.user
+        if not user.check_password(data['current_password']):
+            raise ValidationError({'current_password': 'Mot de passe actuel incorrect.'})
+        if data['new_password'] != data['confirm_password']:
+            raise ValidationError({'confirm_password': 'Les nouveaux mots de passe sont différents.'})
+        if data['new_password'] == data['current_password']:
+            raise ValidationError({'new_password': 'Choisissez un nouveau mot de passe différent.'})
+        try:
+            password_validation.validate_password(data['new_password'], user=user)
+        except DjangoValidationError as exc:
+            raise ValidationError({'new_password': list(exc.messages)}) from exc
+        user.set_password(data['new_password'])
+        user.save(update_fields=['password'])
+        # Invalidate all existing token-based sessions after a password change.
+        Token.objects.filter(user=user).delete()
+        return Response({'detail': 'Mot de passe modifié. Reconnectez-vous.'})
 
 
 class ProductListCreateView(ListCreateAPIView):
@@ -146,6 +212,56 @@ class ClientListCreateView(ListCreateAPIView):
         qs = super().get_queryset()
         q = self.request.query_params.get('q', '').strip()
         return qs.filter(Q(name__icontains=q) | Q(phone__icontains=q)) if q else qs
+
+
+class ClientAccountView(APIView):
+    """Invoice-specific receivables and complete payment history for one client."""
+    permission_classes = [SellerOrOwner]
+
+    def get(self, request, pk):
+        client = Client.objects.filter(pk=pk).first()
+        if not client:
+            raise ValidationError({'client': 'Client introuvable.'})
+        all_sales = Sale.objects.filter(client=client, status='confirmed')
+        # Compute the whole account balance BEFORE search/pagination.
+        totals = all_sales.aggregate(total=Coalesce(Sum('total'), Decimal('0'),
+                                                       output_field=DecimalField()),
+                                     paid=Coalesce(Sum('amount_paid'), Decimal('0'),
+                                                      output_field=DecimalField()))
+        all_due = totals['total'] - totals['paid']
+        unpaid_count = all_sales.filter(amount_paid__lt=F('total')).count()
+        invoices = all_sales.select_related('client', 'cashier').prefetch_related(
+            'lines', 'payments__received_by').order_by('-created_at', '-pk')
+        status_filter = request.query_params.get('status', 'all')
+        if status_filter == 'unpaid':
+            invoices = invoices.filter(amount_paid__lt=F('total'))
+        elif status_filter != 'all':
+            raise ValidationError({'status': 'Filtre inconnu.'})
+        query = request.query_params.get('q', '').strip()[:100]
+        if query:
+            invoices = invoices.filter(Q(invoice_number__icontains=query) |
+                                       Q(lines__description__icontains=query)).distinct()
+        try:
+            page_number = int(request.query_params.get('page', '1'))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError({'page': 'Numéro de page invalide.'}) from exc
+        if page_number < 1:
+            raise ValidationError({'page': 'Numéro de page invalide.'})
+        paginator = Paginator(invoices, 10)
+        try:
+            page = paginator.page(page_number)
+        except EmptyPage:
+            raise ValidationError({'page': 'Page introuvable.'})
+        return Response({
+            'client': ClientSerializer(client).data,
+            'debt_total': str(all_due),
+            'invoice_count': all_sales.count(),
+            'unpaid_count': unpaid_count,
+            'results': SaleSerializer(page.object_list, many=True).data,
+            'count': paginator.count,
+            'page': page_number,
+            'pages': paginator.num_pages,
+        })
 
 
 class CatalogView(APIView):
