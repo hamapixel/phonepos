@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowDownLeft, ArrowRight, Banknote, Barcode, Box, Boxes, Check,
   ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, CreditCard, LayoutDashboard,
-  LogOut, Menu, Minus, Moon, PackagePlus, Plus, Printer, ReceiptText, RefreshCw,
+  Eye, EyeOff, LogOut, Menu, Minus, Moon, PackagePlus, Plus, Printer, ReceiptText, RefreshCw,
   ScanLine, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Smartphone,
-  Sun, Trash2, Users, Wallet, Wifi, WifiOff, X,
+  Sun, Trash2, UserRound, Users, Wallet, Wifi, WifiOff, X,
 } from 'lucide-react'
 import Scanner from './components/Scanner'
+import ProfilePage from './components/ProfilePage'
 import SyncCenter, { ProvisionalReceipt } from './components/SyncCenter'
 import { availableAfterLocalReservations, cacheCatalog, cachedCatalog, cacheClients, cachedClients, listOperations, queueSale, syncLocalSales } from './offline'
 import type { LocalOperation, LocalSalePayload, SyncOutcome } from './offline'
@@ -21,6 +22,7 @@ const pages: {id: Page; name: string; icon: typeof ShoppingBag}[] = [
   {id: 'sales', name: 'Factures & ventes', icon: ReceiptText},
   {id: 'sync', name: 'Synchronisation', icon: RefreshCw},
   {id: 'settings', name: 'Paramètres', icon: Settings},
+  {id: 'profile', name: 'Mon profil', icon: UserRound},
 ]
 const defaultShop: Shop = {name:'FoniSugu',phone:'',address:'',footer:'Merci pour votre confiance !'}
 type Notify = (message: string, danger?: boolean) => void
@@ -33,6 +35,7 @@ function Logo({compact = false}: {compact?: boolean}) {
 function Login({onSuccess}: {onSuccess:(user:User)=>void}) {
   const [username,setUsername] = useState('')
   const [password,setPassword] = useState('')
+  const [showPassword,setShowPassword] = useState(false)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   async function submit(e:React.FormEvent) {
@@ -49,7 +52,14 @@ function Login({onSuccess}: {onSuccess:(user:User)=>void}) {
     <div className="art-caption"><p>Une caisse qui va à l’essentiel.</p><span>Rapide. Précise. Élégante.</span></div>
   </div><div className="login-form-area"><div className="login-box"><Logo/><div className="login-heading"><span className="eyebrow">Bienvenue</span><h1>Content de vous revoir.</h1><p>Connectez-vous pour accéder à votre boutique.</p></div>
     <form onSubmit={submit} className="login-form"><label>Identifiant<input required autoComplete="username" placeholder="Votre identifiant" value={username} onChange={e=>setUsername(e.target.value)}/></label>
-      <label>Mot de passe<input required type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+      <label>Mot de passe<div className="login-password-control">
+        <input required type={showPassword?'text':'password'} autoComplete="current-password" placeholder="••••••••"
+          value={password} onChange={e=>setPassword(e.target.value)}/>
+        <button type="button" className="password-eye" aria-pressed={showPassword}
+          aria-label={showPassword?'Masquer le mot de passe':'Afficher le mot de passe'}
+          onClick={()=>setShowPassword(x=>!x)} title={showPassword?'Masquer':'Afficher'}>
+          {showPassword?<EyeOff size={20}/>:<Eye size={20}/>}
+        </button></div></label>
       {error && <div className="notice danger"><CircleAlert size={17}/>{error}</div>}
       <button className="btn primary login-submit" disabled={busy}>{busy?'Connexion…':'Se connecter'} <ArrowRight size={18}/></button></form>
     <p className="login-foot">© 2026 FoniSugu · Votre commerce, mieux organisé.</p>
@@ -478,7 +488,11 @@ export default function App(){
     {sidebar&&<button className="sidebar-scrim" onClick={()=>setSidebar(false)} aria-label="Fermer le menu"/>}
     <aside className={`sidebar ${sidebar?'open':''}`}><div className="sidebar-top"><Logo compact={collapsed}/><button className="collapse-trigger" onClick={()=>setCollapsed(!collapsed)} aria-label="Réduire le menu"><Menu size={19}/></button></div><div className="sidebar-group"><span className="nav-label">ESPACE BOUTIQUE</span><nav>{visiblePages.map(p=><button title={p.name} key={p.id} onClick={()=>go(p.id)} className={`nav-item ${page===p.id?'active':''}`}><p.icon size={20}/><span>{p.name}</span>{page===p.id&&<span className="nav-dot"/>}</button>)}</nav></div>
       <div className="sidebar-bottom"><div className="side-help"><div className="side-help-icon"><ShieldCheck size={21}/></div><strong>FoniSugu POS</strong><p>Chaque IMEI et chaque facture sont tracés.</p></div><button className="nav-item logout" onClick={logout}><LogOut size={19}/><span>Déconnexion</span></button></div></aside>
-    <div className="main-area"><header className="topbar"><div className="top-left"><button className="icon-button menu-mobile" onClick={()=>setSidebar(true)} aria-label="Ouvrir le menu"><Menu size={22}/></button><div className="breadcrumbs">Boutique <ChevronRight size={15}/> <b>{title}</b></div></div><div className="top-actions"><div className={`connection ${online?'connected':'disconnected'}`}>{online?<Wifi size={16}/>:<WifiOff size={16}/>}<span>{online?'Connecté':'Hors ligne'}{outboxCount>0?' · '+outboxCount+' local':''}</span></div><button className="theme-toggle" title="Changer le thème" onClick={()=>setTheme(theme==='light'?'dark':theme==='dark'?'system':'light')}>{theme==='dark'?<Moon size={18}/>:theme==='light'?<Sun size={18}/>:<Activity size={18}/>}</button><div className="user-avatar">{user.username.slice(0,2).toUpperCase()}</div><div className="user-top"><strong>{user.username}</strong><span>{owner?'Propriétaire':user.role==='seller'?'Vendeur':user.role}</span></div><ChevronDown size={15} className="muted user-chevron"/></div></header>
+    <div className="main-area"><header className="topbar"><div className="top-left"><button className="icon-button menu-mobile" onClick={()=>setSidebar(true)} aria-label="Ouvrir le menu"><Menu size={22}/></button><div className="breadcrumbs">Boutique <ChevronRight size={15}/> <b>{title}</b></div></div><div className="top-actions"><div className={`connection ${online?'connected':'disconnected'}`}>{online?<Wifi size={16}/>:<WifiOff size={16}/>}<span>{online?'Connecté':'Hors ligne'}{outboxCount>0?' · '+outboxCount+' local':''}</span></div><button className="theme-toggle" title="Changer le thème" onClick={()=>setTheme(theme==='light'?'dark':theme==='dark'?'system':'light')}>{theme==='dark'?<Moon size={18}/>:theme==='light'?<Sun size={18}/>:<Activity size={18}/>}</button><button className="user-profile-trigger" type="button" onClick={()=>go('profile')} aria-label="Ouvrir mon profil" title="Mon profil">
+  <div className="user-avatar">{user.photo?<img src={user.photo} alt="" />:user.username.slice(0,2).toUpperCase()}</div>
+  <div className="user-top"><strong>{[user.first_name,user.last_name].filter(Boolean).join(' ')||user.username}</strong><span>{owner?'Propriétaire':user.role==='seller'?'Vendeur':user.role}</span></div>
+  <ChevronDown size={15} className="muted user-chevron"/>
+</button></div></header>
       <div className="page-wrapper">{page==='dashboard'&&(owner?<DashboardPage data={dash} onGo={go}/>:<div className="notice danger">Accès réservé au propriétaire.</div>)}
         {page==='pos'&&<POSPage clients={clients} onSold={sold} onLocalSale={setProvisional} notify={notify} userId={user.id}/>}
         {page==='stock'&&<StockPage products={products} phones={phones} onRefresh={refresh} notify={notify} owner={owner}/>}
@@ -486,6 +500,9 @@ export default function App(){
         {page==='sales'&&<SalesPage sales={sales} onRefresh={refresh} onReceipt={setReceipt} notify={notify}/>}
         {page==='settings'&&<SettingsPage shop={shop} onRefresh={refresh} notify={notify} owner={owner} theme={theme} setTheme={setTheme}/>}
         {page==='sync'&&<SyncCenter userId={user.id} shop={shop} online={online} notify={notify} onSync={runSync}/>}
+        {page==='profile'&&<ProfilePage user={user} online={online} notify={notify}
+          onUpdate={updated=>{setUser(updated);sessionStorage.setItem('fonisugu_session_user',JSON.stringify(updated))}}
+          onPasswordChanged={logout}/>} 
       </div></div>
     {receipt&&<Receipt sale={receipt} shop={shop} onClose={()=>setReceipt(null)}/>}
     {provisional&&<ProvisionalReceipt op={provisional} shop={shop} onClose={()=>setProvisional(null)}/>}
