@@ -377,7 +377,7 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
   </div>
 }
 
-function ClientsPage({clients,onRefresh,onReceipt,notify}: {clients:Client[];onRefresh:()=>Promise<void>;onReceipt:(sale:Sale)=>void;notify:Notify}) {
+function ClientsPage({clients,onRefresh,onReceipt,notify,online}: {clients:Client[];onRefresh:()=>Promise<void>;onReceipt:(sale:Sale)=>void;notify:Notify;online:boolean}) {
   const [show,setShow]=useState(false)
   const [selected,setSelected]=useState<Client|null>(null)
   const [name,setName]=useState('')
@@ -392,6 +392,7 @@ function ClientsPage({clients,onRefresh,onReceipt,notify}: {clients:Client[];onR
   const filtered=clients.filter(c=>(c.name+' '+c.phone).toLowerCase().includes(query.toLowerCase()))
   const totalDebt=clients.reduce((sum,c)=>sum+Number(c.debt_total),0)
   const owingClients=clients.filter(c=>Number(c.debt_total)>0).length
+  if(!online)return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Relation client</span><h1>Clients & reliquats</h1><p>Informations financières confirmées par le serveur.</p></div></div><div className="notice danger"><WifiOff size={18}/> Les créances et paiements nécessitent une connexion serveur pour afficher des soldes exacts. Les ventes locales restent disponibles dans la caisse.</div></div>
   return <div className="page-section">
     <div className="page-head"><div><span className="eyebrow">Relation client</span><h1>Clients & reliquats</h1>
       <p>Chaque dette et chaque versement restent rattachés à leur facture.</p></div>
@@ -607,7 +608,7 @@ export default function App(){
       <div className="page-wrapper">{page==='dashboard'&&(owner?<DashboardPage data={dash} onGo={go}/>:<div className="notice danger">Accès réservé au propriétaire.</div>)}
         {page==='pos'&&<POSPage clients={clients} onSold={sold} onLocalSale={setProvisional} notify={notify} userId={user.id}/>}
         {page==='stock'&&<StockPage products={products} phones={phones} onRefresh={refresh} notify={notify} owner={owner}/>}
-        {page==='clients'&&<ClientsPage clients={clients} onRefresh={refresh} onReceipt={setReceipt} notify={notify}/>}
+        {page==='clients'&&<ClientsPage clients={clients} onRefresh={refresh} onReceipt={setReceipt} notify={notify} online={online}/>}
         {page==='sales'&&<SalesPage sales={sales} onRefresh={refresh} onReceipt={setReceipt} notify={notify}/>}
         {page==='settings'&&<SettingsPage shop={shop} onRefresh={refresh} notify={notify} owner={owner} theme={theme} setTheme={setTheme}/>}
         {page==='sync'&&<SyncCenter userId={user.id} shop={shop} online={online} notify={notify} onSync={runSync}/>}
