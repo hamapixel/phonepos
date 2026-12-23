@@ -12,6 +12,7 @@ urlpatterns = [
     path('phones/<int:pk>/inspect/', views.InspectView.as_view()),
     path('clients/', views.ClientListCreateView.as_view()),
     path('sales/', views.SaleListCreateView.as_view()),
+    path('sync/sales/', views.OfflineSaleSyncView.as_view()),
     path('sales/<int:pk>/', views.SaleDetailView.as_view()),
     path('sales/<int:pk>/payments/', views.SalePaymentView.as_view()),
     path('dashboard/', views.DashboardView.as_view()),
