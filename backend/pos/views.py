@@ -207,8 +207,15 @@ class OfflineSaleSyncView(APIView):
                 raise ValidationError({'idempotency_key': 'UUID obligatoire sur chaque opération.'}) from exc
 
             try:
-                sale, created = make_sale(operation, request.user)
-                sale = Sale.objects.select_related('client', 'cashier').prefetch_related('lines', 'payments').get(pk=sale.pk)
+                # A changed catalogue price must not silently turn a paid local sale
+                # into a different debt. The validation and stock mutations roll
+                # back together when the server total differs.
+                expected = money(operation.get('expected_total'), 'expected_total')
+                with transaction.atomic():
+                    sale, created = make_sale(operation, request.user)
+                    if sale.total != expected:
+                        raise ValidationError({'expected_total': 'Prix modifié depuis la vente locale. Corrigez la transaction.'})
+                    sale = Sale.objects.select_related('client', 'cashier').prefetch_related('lines', 'payments').get(pk=sale.pk)
                 results.append({'idempotency_key': str(key), 'state': 'accepted',
                                 'replayed': not created, 'sale': SaleSerializer(sale).data})
             except (ValidationError, PermissionDenied) as exc:
