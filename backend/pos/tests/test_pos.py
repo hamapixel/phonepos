@@ -221,6 +221,7 @@ class POSTests(TestCase):
         self.assertTrue(self.owner.check_password('NewPassword!2026x'))
         self.assertFalse(Token.objects.filter(key=old_token.key).exists())
         self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
+        self.client.credentials()
         relogin = self.client.post('/api/auth/login/', {
             'username': 'owner', 'password': 'NewPassword!2026x'
         }, format='json')
