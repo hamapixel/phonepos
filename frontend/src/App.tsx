@@ -293,26 +293,53 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
   return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Catalogue & inventaire</span><h1>Produits & stock</h1><p>Un IMEI par téléphone. Quantités contrôlées pour les accessoires.</p></div>{owner&&<div className="head-actions"><button className="btn secondary" onClick={()=>openUnit()} disabled={!phoneProducts.length}><ScanLine size={17}/> Ajouter un IMEI</button><button className="btn primary" onClick={()=>{setForm({...emptyProductForm});setMode('product')}}><Plus size={18}/> Nouveau produit</button></div>}</div>
     <div className="panel table-panel"><div className="table-title"><h2>Catalogue</h2><span className="muted">{products.length} références</span></div><div className="responsive-table"><table><thead><tr><th>Produit</th><th>Type</th><th>Prix de vente</th><th>Disponible</th>{owner&&<th>Action</th>}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.brand} {p.storage} {p.condition!=='new'?`· ${p.condition}`:''}</small></td><td><span className="tag">{p.kind==='phone'?'Téléphone':'Accessoire'}</span></td><td>{money(p.sale_price)}</td><td><span className={`qty-tag ${p.available_quantity===0?'zero':''}`}>{p.available_quantity}</span></td>{owner&&<td><div className="product-actions"><button type="button" className="btn tiny secondary" onClick={()=>openDetail(p)}><FileText size={14}/> Détails</button><button type="button" className="btn tiny secondary" onClick={()=>openEdit(p)}><Pencil size={14}/> Modifier</button>{p.kind==='accessory'&&<button type="button" className="btn tiny secondary" onClick={()=>openAdjust(p)}>Ajuster stock</button>}</div></td>}</tr>)}</tbody></table></div>{!products.length&&<div className="empty-state compact">Créez votre premier produit pour commencer.</div>}</div>
     <div className="panel table-panel"><div className="table-title"><h2>Appareils par IMEI</h2><span className="muted">{phones.length} appareils affichés</span></div><div className="responsive-table"><table><thead><tr><th>Appareil</th><th>IMEI</th><th>État</th><th>Statut</th>{owner&&<th>Inspection</th>}</tr></thead><tbody>{phones.map(p=><tr key={p.id}><td><strong>{p.product_name}</strong></td><td className="mono">{p.imei1}</td><td>{p.condition}</td><td><span className={`status ${p.status==='available'?'good':p.status==='sold'?'neutral':'warn'}`}>{p.status==='available'?'Disponible':p.status==='sold'?'Vendu':p.status==='inspection'?'À inspecter':p.status}</span></td>{owner&&<td>{p.status==='inspection'&&<button className="btn tiny secondary" onClick={()=>openInspect(p)}><ClipboardCheck size={15}/> Inspecter</button>}</td>}</tr>)}</tbody></table></div>{!phones.length&&<div className="empty-state compact">Aucun téléphone enregistré.</div>}</div>
-    {mode&&<div className="overlay" role="dialog" aria-modal="true"><div className={mode==='product' ? 'modal product-modal' : 'modal'}><div className="modal-head"><div><span className="eyebrow">Gestion du stock</span><h2>{mode==='product'?'Nouveau produit':mode==='edit'?'Modifier le produit':mode==='detail'?'Fiche du produit':mode==='unit'?'Ajouter un téléphone':mode==='inspect'?'Inspection de l’appareil':'Ajustement de stock'}</h2></div><button className="icon-button" onClick={()=>setMode(null)} aria-label="Fermer"><X size={20}/></button></div><form onSubmit={e=>void submit(e)} className="form-stack">
-      {mode==='product'&&<>
-        <label>Type de produit<select value={form.kind} onChange={e=>update('kind',e.target.value)}><option value="phone">Téléphone</option><option value="accessory">Accessoire</option></select></label>
+    {mode&&<div className="overlay" role="dialog" aria-modal="true"><div className={mode==='product'||mode==='edit'||mode==='detail' ? 'modal product-modal' : 'modal'}><div className="modal-head"><div><span className="eyebrow">Gestion du stock</span><h2>{mode==='product'?'Nouveau produit':mode==='edit'?'Modifier le produit':mode==='detail'?'Fiche du produit':mode==='unit'?'Ajouter un téléphone':mode==='inspect'?'Inspection de l’appareil':'Ajustement de stock'}</h2></div><button className="icon-button" onClick={()=>setMode(null)} aria-label="Fermer"><X size={20}/></button></div>{mode==='detail'?<div className="product-detail-view">
+  <div className="product-detail-summary"><span className="eyebrow">{editingProduct?.kind==='phone'?'Téléphone':'Accessoire'}</span>
+    <h3>{editingProduct?.name}</h3><span className={`status ${editingProduct?.active?'good':'neutral'}`}>{editingProduct?.active?'Actif':'Désactivé'}</span></div>
+  <div className="product-detail-grid">
+    <div><span>Prix d’achat</span><strong>{money(editingProduct?.purchase_price||0)}</strong></div>
+    <div><span>Prix de vente</span><strong>{money(editingProduct?.sale_price||0)}</strong></div>
+    <div><span>Disponible</span><strong>{editingProduct?.available_quantity||0}</strong></div>
+    <div><span>État</span><strong>{editingProduct?.condition==='new'?'Neuf':editingProduct?.condition==='used'?'Occasion':'Reconditionné'}</strong></div>
+    <div><span>Marque</span><strong>{editingProduct?.brand||'—'}</strong></div>
+    <div><span>Modèle</span><strong>{editingProduct?.model||'—'}</strong></div>
+    <div><span>Stockage</span><strong>{editingProduct?.storage||'—'}</strong></div>
+    <div><span>Couleur</span><strong>{editingProduct?.color||'—'}</strong></div>
+  </div>
+  {editingProduct?.kind==='phone'&&<div className="product-imei-list">
+    <h3>Appareils par IMEI</h3>
+    {phones.filter(u=>u.product===editingProduct.id).map(u=><div className="product-imei-row" key={u.id}><span className="mono">{u.imei1}</span><span className="status neutral">{u.status==='sold'?'Vendu':u.status==='available'?'Disponible':u.status}</span></div>)}
+    {phones.filter(u=>u.product===editingProduct.id).length===0&&<p className="muted small">Aucun IMEI enregistré pour cette référence.</p>}
+  </div>}
+  {owner&&editingProduct&&<button className="btn primary full" type="button" onClick={()=>openEdit(editingProduct)}><Pencil size={17}/> Modifier le produit</button>}
+</div>:<form onSubmit={e=>void submit(e)} className="form-stack">
+      {(mode==='product'||mode==='edit')&&<>
+        <label>Type de produit<select disabled={mode==='edit'} value={form.kind} onChange={e=>update('kind',e.target.value)}><option value="phone">Téléphone</option><option value="accessory">Accessoire</option></select></label>
         {form.kind==='phone'?<>
-          <p className="form-step-hint"><Smartphone size={17}/> 1. Identifiez le modèle ; l’IMEI de chaque appareil sera ajouté juste après.</p>
+          <p className="form-step-hint"><Smartphone size={17}/> {mode==='edit'?'Modifiez les caractéristiques du modèle sans modifier ses IMEI.':'1. Identifiez le modèle ; l’IMEI de chaque appareil sera ajouté juste après.'}</p>
           <div className="form-grid">
-            <label>Marque<input value={form.brand} onChange={e=>update('brand',e.target.value)} required maxLength={80} placeholder="Apple, Samsung, Xiaomi…"/></label>
-            <label>Modèle<input value={form.model} onChange={e=>update('model',e.target.value)} required maxLength={100} placeholder="iPhone 13, Galaxy A54…"/></label>
+            <label>Marque<input value={form.brand} onChange={e=>update('brand',e.target.value)} required={mode==='product'} maxLength={80} placeholder="Apple, Samsung, Xiaomi…"/></label>
+            <label>Modèle<input value={form.model} onChange={e=>update('model',e.target.value)} required={mode==='product'} maxLength={100} placeholder="iPhone 13, Galaxy A54…"/></label>
             <label>Stockage<input value={form.storage} onChange={e=>update('storage',e.target.value)} maxLength={32} placeholder="128 Go, 256 Go…"/></label>
             <label>Couleur<input value={form.color} onChange={e=>update('color',e.target.value)} maxLength={40} placeholder="Noir, Bleu, Or…"/></label>
           </div>
-          <div className="product-preview"><span>Aperçu de la référence</span><strong>{phoneLabel||'Complétez la marque et le modèle'}</strong></div>
+          <div className="product-preview"><span>Aperçu de la référence</span><strong>{phoneLabel||editingProduct?.name||'Complétez la marque et le modèle'}</strong></div>
         </>:<label>Désignation<input value={form.name} onChange={e=>update('name',e.target.value)} required placeholder="Chargeur USB-C 20 W"/></label>}
         <div className="form-grid">
           <label>Prix d’achat (FCFA)<input type="number" min="0" step="1" required value={form.purchase_price} onChange={e=>update('purchase_price',e.target.value)}/></label>
           <label>Prix de vente (FCFA)<input type="number" min="0" step="1" required value={form.sale_price} onChange={e=>update('sale_price',e.target.value)}/></label>
         </div>
         {form.kind==='phone'
-          ?<label>État<select value={form.condition} onChange={e=>update('condition',e.target.value)}><option value="new">Neuf</option><option value="used">Occasion</option><option value="refurbished">Reconditionné</option></select></label>
-          :<label>Quantité initiale<input type="number" min="0" step="1" value={form.stock_quantity} onChange={e=>update('stock_quantity',e.target.value)}/></label>}
+          ?<label>État<select disabled={mode==='edit'&&phones.some(u=>u.product===editingProduct?.id)} value={form.condition} onChange={e=>update('condition',e.target.value)}><option value="new">Neuf</option><option value="used">Occasion</option><option value="refurbished">Reconditionné</option></select></label>
+          :<>{mode==='product'?<label>Quantité initiale<input type="number" min="0" step="1" value={form.stock_quantity} onChange={e=>update('stock_quantity',e.target.value)}/></label>
+            :<p className="notice">Stock actuel : {editingProduct?.stock_quantity}. Utilisez « Ajuster stock » pour toute entrée ou sortie traçable.</p>}
+            <label>Code-barres (facultatif)<input value={form.barcode} maxLength={80} onChange={e=>update('barcode',e.target.value)} placeholder="EAN ou référence"/></label>
+          </>}
+        <div className="form-grid">
+          <label>Seuil d'alerte<input type="number" min="0" step="1" value={form.min_stock} onChange={e=>update('min_stock',e.target.value)}/></label>
+          <label>Disponibilité<select value={form.active} onChange={e=>update('active',e.target.value)}><option value="true">Actif</option><option value="false">Désactivé</option></select></label>
+        </div>
+        {mode==='edit'&&form.kind==='phone'&&phones.some(u=>u.product===editingProduct?.id)&&<p className="notice">État du téléphone verrouillé lorsque des IMEI existent déjà. Les autres informations restent modifiables.</p>}
       </>}
       {mode==='unit'&&<>
         <p className="form-step-hint"><ScanLine size={17}/> 2. Scannez ou saisissez l’IMEI de cet appareil.</p>
@@ -329,8 +356,8 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
       </>}
       {mode==='inspect'&&<><p className="notice">{selected?.product_name} · IMEI {selected?.imei1}</p><label>Santé de la batterie (%)<input type="number" min="0" max="100" step="1" required value={form.battery_health} onChange={e=>update('battery_health',e.target.value)}/></label><label>Écran d’origine ?<select value={form.original_screen} onChange={e=>update('original_screen',e.target.value)}><option value="true">Oui</option><option value="false">Non</option></select></label><label>Constats / défauts<textarea value={form.inspection_notes} onChange={e=>update('inspection_notes',e.target.value)} rows={3} placeholder="Résultat du contrôle"/></label></>}
       {mode==='adjust'&&<><p className="notice">{adjustProduct?.name} · Stock actuel : {adjustProduct?.stock_quantity}</p><label>Variation (+ entrée / − sortie)<input type="number" step="1" required value={form.delta} onChange={e=>update('delta',e.target.value)} placeholder="Ex. 10 ou -2"/></label><label>Motif<input required minLength={3} value={form.reason} onChange={e=>update('reason',e.target.value)} placeholder="Réapprovisionnement, inventaire…"/></label></>}
-      <button className="btn primary full" type="submit" disabled={busy}>{busy?'Enregistrement…':mode==='product'&&form.kind==='phone'?'Enregistrer et ajouter un IMEI':'Enregistrer'}</button>
-    </form></div></div>}
+      <button className="btn primary full" type="submit" disabled={busy}>{busy?'Enregistrement…':mode==='edit'?'Enregistrer les modifications':mode==='product'&&form.kind==='phone'?'Enregistrer et ajouter un IMEI':'Enregistrer'}</button>
+    </form>}</div></div>}
     {scanField&&<div className="scanner-on-top"><Scanner onRead={readStockImei} onClose={()=>setScanField(null)}/></div>}
   </div>
 }
