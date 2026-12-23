@@ -104,7 +104,7 @@ class POSTests(TestCase):
     def test_sync_retries_same_sale_without_double_stock(self):
         key = str(uuid.uuid4())
         operation = {'idempotency_key': key, 'items': self.accessory_line(2),
-                     'client': None, 'discount': 0, 'amount_paid': 10000, 'method': 'cash'}
+                     'client': None, 'discount': 0, 'amount_paid': 10000, 'expected_total': 10000, 'method': 'cash'}
         first = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
         second = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
         self.assertEqual(first.status_code, 200)
@@ -123,7 +123,7 @@ class POSTests(TestCase):
         self.assertEqual(inspect.status_code, 200)
         def operation():
             return {'idempotency_key': str(uuid.uuid4()), 'items': self.phone_line(),
-                    'client': None, 'discount': 0, 'amount_paid': 150000, 'method': 'cash'}
+                    'client': None, 'discount': 0, 'amount_paid': 150000, 'expected_total': 150000, 'method': 'cash'}
         response = self.client.post('/api/sync/sales/',
                                     {'operations': [operation(), operation()]}, format='json')
         self.assertEqual([x['state'] for x in response.data['results']], ['accepted', 'conflict'])
@@ -134,9 +134,9 @@ class POSTests(TestCase):
     def test_sync_stock_shortage_does_not_affect_other_sales(self):
         operations = [
             {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(6),
-             'discount': 0, 'amount_paid': 30000, 'method': 'cash'},
+             'discount': 0, 'amount_paid': 30000, 'expected_total': 30000, 'method': 'cash'},
             {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(2),
-             'discount': 0, 'amount_paid': 10000, 'method': 'cash'},
+             'discount': 0, 'amount_paid': 10000, 'expected_total': 10000, 'method': 'cash'},
         ]
         response = self.client.post('/api/sync/sales/', {'operations': operations}, format='json')
         self.assertEqual([x['state'] for x in response.data['results']], ['conflict', 'accepted'])
@@ -146,7 +146,7 @@ class POSTests(TestCase):
 
     def test_sync_partial_payment_preserves_invoice_balance(self):
         operation = {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(2),
-                     'client': self.customer.id, 'discount': 0, 'amount_paid': 3000, 'method': 'cash'}
+                     'client': self.customer.id, 'discount': 0, 'amount_paid': 3000, 'expected_total': 10000, 'method': 'cash'}
         response = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
         self.assertEqual(response.data['results'][0]['state'], 'accepted')
         self.assertEqual(response.data['results'][0]['sale']['balance'], '7000')
@@ -158,3 +158,12 @@ class POSTests(TestCase):
         self.assertEqual(self.client.post('/api/sync/sales/',
                                           {'operations': [{'idempotency_key': str(uuid.uuid4())}]},
                                           format='json').status_code, 401)
+
+    def test_sync_price_change_rolls_back_sale_and_stock(self):
+        operation = {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(1),
+                     'discount': 0, 'amount_paid': 5000, 'expected_total': 4000, 'method': 'cash'}
+        response = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
+        self.assertEqual(response.data['results'][0]['state'], 'conflict')
+        self.accessory.refresh_from_db()
+        self.assertEqual(self.accessory.stock_quantity, 5)
+        self.assertEqual(Sale.objects.count(), 0)
