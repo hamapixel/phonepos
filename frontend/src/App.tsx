@@ -300,14 +300,14 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
         {owner&&<><button type="button" className="btn tiny secondary" onClick={()=>openEdit(p)}><Pencil size={14}/> Modifier</button>
         {p.kind==='accessory'&&<button type="button" className="btn tiny secondary" onClick={()=>openAdjust(p)}>Ajuster stock</button>}</>}</div>
     </div>)}</div>
-    {!products.length&&<div className="empty-state compact">Créez votre premier produit pour commencer.</div></div>
+    {!products.length&&<div className="empty-state compact">Créez votre premier produit pour commencer.</div>}</div>
     <div className="panel table-panel"><div className="table-title"><h2>Appareils par IMEI</h2><span className="muted">{phones.length} appareils affichés</span></div><div className="responsive-table desktop-data-table"><table><thead><tr><th>Appareil</th><th>IMEI</th><th>État</th><th>Statut</th>{owner&&<th>Inspection</th>}</tr></thead><tbody>{phones.map(p=><tr key={p.id}><td><strong>{p.product_name}</strong></td><td className="mono">{p.imei1}</td><td>{p.condition}</td><td><span className={`status ${p.status==='available'?'good':p.status==='sold'?'neutral':'warn'}`}>{p.status==='available'?'Disponible':p.status==='sold'?'Vendu':p.status==='inspection'?'À inspecter':p.status}</span></td>{owner&&<td>{p.status==='inspection'&&<button className="btn tiny secondary" onClick={()=>openInspect(p)}><ClipboardCheck size={15}/> Inspecter</button>}</td>}</tr>)}</tbody></table></div>
     <div className="mobile-data-cards">{phones.map(u=><div key={u.id} className="mobile-data-card">
       <div className="mobile-data-card-top"><strong>{u.product_name}</strong><span className={`status ${u.status==='available'?'good':u.status==='sold'?'neutral':'warn'}`}>{u.status==='available'?'Disponible':u.status==='sold'?'Vendu':u.status==='inspection'?'À inspecter':u.status}</span></div>
       <span className="mono small">IMEI : {u.imei1}</span><div className="mobile-data-card-foot"><span>{u.condition}</span>
         {owner&&u.status==='inspection'&&<button className="btn tiny secondary" onClick={()=>openInspect(u)}><ClipboardCheck size={15}/> Inspecter</button>}</div>
     </div>)}</div>
-    {!phones.length&&<div className="empty-state compact">Aucun téléphone enregistré.</div></div>
+    {!phones.length&&<div className="empty-state compact">Aucun téléphone enregistré.</div>}</div>
     {mode&&<div className="overlay" role="dialog" aria-modal="true"><div className={mode==='product'||mode==='edit'||mode==='detail' ? 'modal product-modal' : 'modal'}><div className="modal-head"><div><span className="eyebrow">Gestion du stock</span><h2>{mode==='product'?'Nouveau produit':mode==='edit'?'Modifier le produit':mode==='detail'?'Fiche du produit':mode==='unit'?'Ajouter un téléphone':mode==='inspect'?'Inspection de l’appareil':'Ajustement de stock'}</h2></div><button className="icon-button" onClick={()=>setMode(null)} aria-label="Fermer"><X size={20}/></button></div>{mode==='detail'?<div className="product-detail-view">
   <div className="product-detail-summary"><span className="eyebrow">{editingProduct?.kind==='phone'?'Téléphone':'Accessoire'}</span>
     <h3>{editingProduct?.name}</h3><span className={`status ${editingProduct?.active?'good':'neutral'}`}>{editingProduct?.active?'Actif':'Désactivé'}</span></div>
