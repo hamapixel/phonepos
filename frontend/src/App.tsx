@@ -362,36 +362,97 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
   </div>
 }
 
-function ClientsPage({clients,onRefresh,notify}: {clients:Client[];onRefresh:()=>Promise<void>;notify:Notify}) {
+function ClientsPage({clients,onRefresh,onReceipt,notify}: {clients:Client[];onRefresh:()=>Promise<void>;onReceipt:(sale:Sale)=>void;notify:Notify}) {
   const [show,setShow]=useState(false)
+  const [selected,setSelected]=useState<Client|null>(null)
   const [name,setName]=useState('')
   const [phone,setPhone]=useState('')
   const [busy,setBusy]=useState(false)
   const [query,setQuery]=useState('')
-  async function create(e:React.FormEvent){e.preventDefault();setBusy(true);try{await api('/clients/',json({name,phone}));notify('Client ajouté.');setShow(false);setName('');setPhone('');await onRefresh()}catch(err){notify((err as Error).message,true)}finally{setBusy(false)}}
+  async function create(e:React.FormEvent){
+    e.preventDefault();setBusy(true)
+    try{await api('/clients/',json({name,phone}));notify('Client ajouté.');setShow(false);setName('');setPhone('');await onRefresh()}
+    catch(err){notify((err as Error).message,true)}finally{setBusy(false)}
+  }
   const filtered=clients.filter(c=>(c.name+' '+c.phone).toLowerCase().includes(query.toLowerCase()))
-  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Relation client</span><h1>Clients & reliquats</h1><p>Chaque dette est conservée sur sa facture d’origine.</p></div><button className="btn primary" onClick={()=>setShow(true)}><Plus size={17}/> Nouveau client</button></div>
-    <div className="panel table-panel"><div className="table-toolbar"><div className="search-inline"><Search size={18}/><input placeholder="Rechercher un client…" value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="muted small">{filtered.length} clients</span></div><div className="responsive-table"><table><thead><tr><th>Client</th><th>Téléphone</th><th>Factures impayées</th><th>Dette totale</th></tr></thead><tbody>
-      {filtered.map(c=>{const unpaid=c.unpaid_invoices;return <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.phone||'—'}</td><td>{unpaid.length?unpaid.map(s=><div className="debt-invoice" key={s.number}>{s.number} · {money(s.balance)}</div>):<span className="muted">Aucune</span>}</td><td><b>{money(c.debt_total)}</b></td></tr>})}
-    </tbody></table></div>{!clients.length&&<div className="empty-state compact">Aucun client pour le moment.</div>}</div>
-    {show&&<div className="overlay" role="dialog" aria-modal="true"><div className="modal"><div className="modal-head"><h2>Nouveau client</h2><button className="icon-button" onClick={()=>setShow(false)} aria-label="Fermer"><X size={20}/></button></div><form className="form-stack" onSubmit={e=>void create(e)}><label>Nom du client<input required value={name} onChange={e=>setName(e.target.value)} placeholder="Nom et prénom"/></label><label>Téléphone<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="Numéro de téléphone"/></label><button className="btn primary full" disabled={busy}>Enregistrer</button></form></div></div>}
+  const totalDebt=clients.reduce((sum,c)=>sum+Number(c.debt_total),0)
+  const owingClients=clients.filter(c=>Number(c.debt_total)>0).length
+  return <div className="page-section">
+    <div className="page-head"><div><span className="eyebrow">Relation client</span><h1>Clients & reliquats</h1>
+      <p>Chaque dette et chaque versement restent rattachés à leur facture.</p></div>
+      <button className="btn primary" onClick={()=>setShow(true)}><Plus size={17}/> Nouveau client</button></div>
+    <div className="debt-overview">
+      <div className="panel debt-stat"><span>Créances clients</span><strong>{money(totalDebt)}</strong><small>Reliquats confirmés par le serveur</small></div>
+      <div className="panel debt-stat"><span>Clients débiteurs</span><strong>{owingClients}</strong><small>Avec une ou plusieurs factures impayées</small></div>
+      <div className="panel debt-stat"><span>Clients enregistrés</span><strong>{clients.length}</strong><small>Fiches consultables individuellement</small></div>
+    </div>
+    <div className="panel table-panel">
+      <div className="table-toolbar"><div className="search-inline"><Search size={18}/><input placeholder="Nom ou numéro de téléphone…" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+        <span className="muted small">{filtered.length} clients</span></div>
+      <div className="responsive-table desktop-data-table">
+        <table><thead><tr><th>Client</th><th>Téléphone</th><th>Factures impayées</th><th>Dette totale</th><th>Action</th></tr></thead><tbody>
+          {filtered.map(c=><tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.phone||'—'}</td>
+            <td><span className={`status ${c.unpaid_invoices.length?'warn':'good'}`}>{c.unpaid_invoices.length} impayée(s)</span></td>
+            <td><b>{money(c.debt_total)}</b></td>
+            <td><button className="btn tiny secondary" onClick={()=>setSelected(c)}>Voir le compte <ChevronRight size={14}/></button></td></tr>)}
+        </tbody></table>
+      </div>
+      <div className="mobile-data-cards">
+        {filtered.map(c=><button key={c.id} className="mobile-data-card" onClick={()=>setSelected(c)}>
+          <div className="mobile-data-card-top"><strong>{c.name}</strong><span className={`status ${Number(c.debt_total)>0?'warn':'good'}`}>{Number(c.debt_total)>0?'Impayé':'À jour'}</span></div>
+          <span className="muted small">{c.phone||'Téléphone non renseigné'}</span>
+          <div className="mobile-data-card-foot"><span>{c.unpaid_invoices.length} facture(s) impayée(s)</span><strong>{money(c.debt_total)}</strong></div>
+        </button>)}
+      </div>
+      {!filtered.length&&<div className="empty-state compact">Aucun client pour cette recherche.</div>}
+    </div>
+    {show&&<div className="overlay" role="dialog" aria-modal="true"><div className="modal"><div className="modal-head"><h2>Nouveau client</h2>
+      <button className="icon-button" onClick={()=>setShow(false)} aria-label="Fermer"><X size={20}/></button></div>
+      <form className="form-stack" onSubmit={e=>void create(e)}>
+        <label>Nom du client<input required value={name} onChange={e=>setName(e.target.value)} placeholder="Nom et prénom"/></label>
+        <label>Téléphone<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="Numéro de téléphone"/></label>
+        <button className="btn primary full" disabled={busy}>Enregistrer</button>
+      </form></div></div>}
+    {selected&&<ClientAccount client={selected} onClose={()=>setSelected(null)} onRefresh={onRefresh} onReceipt={onReceipt} notify={notify}/>}
   </div>
 }
 
 function SalesPage({sales,onRefresh,onReceipt,notify}: {sales:Sale[];onRefresh:()=>Promise<void>;onReceipt:(sale:Sale)=>void;notify:Notify}) {
   const [selected,setSelected]=useState<Sale|null>(null)
-  const [amount,setAmount]=useState('')
-  const [method,setMethod]=useState('cash')
-  const [busy,setBusy]=useState(false)
   const [query,setQuery]=useState('')
-  const shown=sales.filter(s=>(s.invoice_number+' '+s.client_name).toLowerCase().includes(query.toLowerCase()))
-  async function pay(e:React.FormEvent){e.preventDefault();if(!selected)return;setBusy(true);try{const sale=await api<Sale>(`/sales/${selected.id}/payments/`,json({amount:Number(amount),method}));notify('Versement enregistré sur cette facture.');setSelected(sale);setAmount('');await onRefresh()}catch(err){notify((err as Error).message,true)}finally{setBusy(false)}}
-  return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Historique des transactions</span><h1>Factures & ventes</h1><p>Suivi des ventes et encaissements par facture.</p></div></div>
-    <div className="panel table-panel"><div className="table-toolbar"><div className="search-inline"><Search size={18}/><input placeholder="Facture ou client…" value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="muted small">{shown.length} factures</span></div><div className="responsive-table"><table><thead><tr><th>Facture</th><th>Date</th><th>Client</th><th>Montant</th><th>Reliquat</th><th>Action</th></tr></thead><tbody>{shown.map(s=><tr key={s.id}><td><strong className="mono">{s.invoice_number}</strong></td><td>{dateTime(s.created_at)}</td><td>{s.client_name}</td><td>{money(s.total)}</td><td><span className={`status ${Number(s.balance)===0?'good':'warn'}`}>{money(s.balance)}</span></td><td><button className="btn tiny secondary" onClick={()=>{setSelected(s);setAmount('')}}>Détails <ChevronRight size={14}/></button></td></tr>)}</tbody></table></div>{!shown.length&&<div className="empty-state compact">Aucune vente trouvée.</div>}</div>
-    {selected&&<div className="overlay" role="dialog" aria-modal="true"><div className="modal"><div className="modal-head"><div><span className="eyebrow">Détail de facture</span><h2>{selected.invoice_number}</h2></div><button className="icon-button" onClick={()=>setSelected(null)} aria-label="Fermer"><X size={20}/></button></div><div className="sale-detail"><p><b>Client :</b> {selected.client_name}</p><p><b>Date :</b> {dateTime(selected.created_at)}</p>{selected.lines.map((l,i)=><div className="sale-detail-line" key={i}><span>{l.description} × {l.quantity}<small>{l.imei&&`IMEI ${l.imei}`}</small></span><b>{money(l.line_total)}</b></div>)}<div className="grand-total"><span>Total</span><strong>{money(selected.total)}</strong></div><div className="total-line"><span>Encaissé</span><strong>{money(selected.amount_paid)}</strong></div><div className="total-line"><span>Reste</span><strong>{money(selected.balance)}</strong></div>
-      <button className="btn secondary full" onClick={()=>onReceipt(selected)}><Printer size={17}/> Imprimer la facture</button>
-      {Number(selected.balance)>0&&<form className="payment-form" onSubmit={e=>void pay(e)}><h3>Enregistrer un versement</h3><label>Montant à encaisser<input type="number" required min="1" max={selected.balance} step="1" value={amount} onChange={e=>setAmount(e.target.value)}/></label><label>Moyen<select value={method} onChange={e=>setMethod(e.target.value)}><option value="cash">Espèces</option><option value="mobile">Mobile Money</option><option value="other">Autre</option></select></label><button className="btn primary full" disabled={busy}>{busy?'Enregistrement…':'Enregistrer ce paiement'}</button></form>}
-    </div></div></div>}
+  const [filter,setFilter]=useState<'all'|'unpaid'>('all')
+  const shown=sales.filter(s=>(filter==='all'||Number(s.balance)>0)&&
+    (s.invoice_number+' '+s.client_name+' '+s.lines.map(l=>l.description).join(' ')).toLowerCase().includes(query.toLowerCase()))
+  const outstanding=sales.reduce((sum,s)=>sum+Number(s.balance),0)
+  return <div className="page-section">
+    <div className="page-head"><div><span className="eyebrow">Historique des transactions</span><h1>Factures & ventes</h1>
+      <p>Suivez les règlements et détaillez chaque transaction.</p></div></div>
+    <div className="debt-overview">
+      <div className="panel debt-stat"><span>Factures chargées</span><strong>{sales.length}</strong><small>Les 100 dernières ventes du serveur</small></div>
+      <div className="panel debt-stat"><span>Factures impayées</span><strong>{sales.filter(s=>Number(s.balance)>0).length}</strong><small>Dans les dernières ventes chargées</small></div>
+      <div className="panel debt-stat"><span>Reliquats des ventes chargées</span><strong>{money(outstanding)}</strong><small>Chaque dette reste sur sa facture</small></div>
+    </div>
+    <div className="panel table-panel">
+      <div className="table-toolbar sales-toolbar"><div className="search-inline"><Search size={18}/><input placeholder="Facture, client ou article…" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+        <div className="client-filter" role="group" aria-label="Filtrer les ventes">
+          <button className={filter==='all'?'active':''} onClick={()=>setFilter('all')}>Toutes</button>
+          <button className={filter==='unpaid'?'active':''} onClick={()=>setFilter('unpaid')}>Impayées</button>
+        </div><span className="muted small">{shown.length} factures</span></div>
+      <div className="responsive-table desktop-data-table"><table><thead>
+        <tr><th>Facture</th><th>Date</th><th>Client</th><th>Montant</th><th>Reliquat</th><th>Action</th></tr></thead><tbody>
+        {shown.map(s=><tr key={s.id}><td><strong className="mono">{s.invoice_number}</strong></td><td>{dateTime(s.created_at)}</td><td>{s.client_name}</td>
+          <td>{money(s.total)}</td><td><span className={`status ${Number(s.balance)===0?'good':'warn'}`}>{money(s.balance)}</span></td>
+          <td><button className="btn tiny secondary" onClick={()=>setSelected(s)}>Détails <ChevronRight size={14}/></button></td></tr>)}
+      </tbody></table></div>
+      <div className="mobile-data-cards">{shown.map(s=><button className="mobile-data-card" key={s.id} onClick={()=>setSelected(s)}>
+        <div className="mobile-data-card-top"><strong className="mono">{s.invoice_number}</strong><span className={`status ${Number(s.balance)===0?'good':'warn'}`}>{Number(s.balance)===0?'Soldée':'Impayée'}</span></div>
+        <span className="muted small">{s.client_name} · {dateTime(s.created_at)}</span>
+        <div className="mobile-data-card-foot"><strong>{money(s.total)}</strong><span>Reste : {money(s.balance)}</span></div>
+      </button>)}</div>
+      {!shown.length&&<div className="empty-state compact">Aucune facture trouvée.</div>}
+    </div>
+    {selected&&<InvoiceDetail sale={selected} onClose={()=>setSelected(null)} onReceipt={onReceipt} notify={notify}
+      onUpdated={async sale=>{setSelected(sale);await onRefresh()}}/>}
   </div>
 }
 
@@ -531,7 +592,7 @@ export default function App(){
       <div className="page-wrapper">{page==='dashboard'&&(owner?<DashboardPage data={dash} onGo={go}/>:<div className="notice danger">Accès réservé au propriétaire.</div>)}
         {page==='pos'&&<POSPage clients={clients} onSold={sold} onLocalSale={setProvisional} notify={notify} userId={user.id}/>}
         {page==='stock'&&<StockPage products={products} phones={phones} onRefresh={refresh} notify={notify} owner={owner}/>}
-        {page==='clients'&&<ClientsPage clients={clients} onRefresh={refresh} notify={notify}/>}
+        {page==='clients'&&<ClientsPage clients={clients} onRefresh={refresh} onReceipt={setReceipt} notify={notify}/>}
         {page==='sales'&&<SalesPage sales={sales} onRefresh={refresh} onReceipt={setReceipt} notify={notify}/>}
         {page==='settings'&&<SettingsPage shop={shop} onRefresh={refresh} notify={notify} owner={owner} theme={theme} setTheme={setTheme}/>}
         {page==='sync'&&<SyncCenter userId={user.id} shop={shop} online={online} notify={notify} onSync={runSync}/>}
