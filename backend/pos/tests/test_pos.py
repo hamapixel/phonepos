@@ -99,3 +99,62 @@ class POSTests(TestCase):
     def test_no_anonymous_sales(self):
         self.client.credentials()
         self.assertEqual(self.sale(self.accessory_line(), 5000).status_code, 401)
+
+
+    def test_sync_retries_same_sale_without_double_stock(self):
+        key = str(uuid.uuid4())
+        operation = {'idempotency_key': key, 'items': self.accessory_line(2),
+                     'client': None, 'discount': 0, 'amount_paid': 10000, 'method': 'cash'}
+        first = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
+        second = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.data['results'][0]['state'], 'accepted')
+        self.assertFalse(first.data['results'][0]['replayed'])
+        self.assertEqual(second.data['results'][0]['state'], 'accepted')
+        self.assertTrue(second.data['results'][0]['replayed'])
+        self.assertEqual(first.data['results'][0]['sale']['id'], second.data['results'][0]['sale']['id'])
+        self.accessory.refresh_from_db()
+        self.assertEqual(self.accessory.stock_quantity, 3)
+        self.assertEqual(Sale.objects.count(), 1)
+
+    def test_sync_two_devices_cannot_sell_same_imei(self):
+        inspect = self.client.post(f'/api/phones/{self.phone_unit.id}/inspect/',
+                                   {'battery_health': 87, 'original_screen': True}, format='json')
+        self.assertEqual(inspect.status_code, 200)
+        def operation():
+            return {'idempotency_key': str(uuid.uuid4()), 'items': self.phone_line(),
+                    'client': None, 'discount': 0, 'amount_paid': 150000, 'method': 'cash'}
+        response = self.client.post('/api/sync/sales/',
+                                    {'operations': [operation(), operation()]}, format='json')
+        self.assertEqual([x['state'] for x in response.data['results']], ['accepted', 'conflict'])
+        self.phone_unit.refresh_from_db()
+        self.assertEqual(self.phone_unit.status, 'sold')
+        self.assertEqual(Sale.objects.count(), 1)
+
+    def test_sync_stock_shortage_does_not_affect_other_sales(self):
+        operations = [
+            {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(6),
+             'discount': 0, 'amount_paid': 30000, 'method': 'cash'},
+            {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(2),
+             'discount': 0, 'amount_paid': 10000, 'method': 'cash'},
+        ]
+        response = self.client.post('/api/sync/sales/', {'operations': operations}, format='json')
+        self.assertEqual([x['state'] for x in response.data['results']], ['conflict', 'accepted'])
+        self.accessory.refresh_from_db()
+        self.assertEqual(self.accessory.stock_quantity, 3)
+        self.assertEqual(Sale.objects.count(), 1)
+
+    def test_sync_partial_payment_preserves_invoice_balance(self):
+        operation = {'idempotency_key': str(uuid.uuid4()), 'items': self.accessory_line(2),
+                     'client': self.customer.id, 'discount': 0, 'amount_paid': 3000, 'method': 'cash'}
+        response = self.client.post('/api/sync/sales/', {'operations': [operation]}, format='json')
+        self.assertEqual(response.data['results'][0]['state'], 'accepted')
+        self.assertEqual(response.data['results'][0]['sale']['balance'], '7000')
+
+    def test_sync_requires_authentication_and_valid_batch(self):
+        self.assertEqual(self.client.post('/api/sync/sales/', {'operations': []}, format='json').status_code, 400)
+        self.assertEqual(self.client.post('/api/sync/sales/', {'operations': [{}]}, format='json').status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.client.post('/api/sync/sales/',
+                                          {'operations': [{'idempotency_key': str(uuid.uuid4())}]},
+                                          format='json').status_code, 401)
