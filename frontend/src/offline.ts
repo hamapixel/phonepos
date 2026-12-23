@@ -6,6 +6,7 @@ export type LocalSalePayload = {
   client: number | null
   discount: number
   amount_paid: number
+  expected_total: number
   method: string
   items: { product_id: number; phone_unit_id: number | null; quantity: number }[]
 }
