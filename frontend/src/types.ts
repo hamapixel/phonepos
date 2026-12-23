@@ -9,5 +9,5 @@ export type Payment = { id: number; amount: string; method: string; received_at:
 export type Sale = { id: number; invoice_number: string; client: number|null; client_name: string; cashier_name: string; subtotal: string; discount: string; total: string; amount_paid: string; balance: string; status: string; created_at: string; lines: Line[]; payments: Payment[] }
 export type Shop = { name: string; phone: string; address: string; footer: string; logo?: string|null }
 export type Dashboard = { revenue_today: number; collected_today: number; outstanding: number; sales_count: number; phones_sold_today: number; phones_available: number; accessories_low: number }
-export type Page = 'dashboard'|'pos'|'stock'|'clients'|'sales'|'settings'
+export type Page = 'dashboard'|'pos'|'stock'|'clients'|'sales'|'settings'|'sync'
 export type CartItem = CatalogItem & { quantity: number }
