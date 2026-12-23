@@ -26,7 +26,7 @@ type ClientsCache = { id: number; name: string }[]
 
 const DB = 'fonisugu-offline-p04'
 const VERSION = 1
-let activeSync: Promise<SyncOutcome> | null = null
+const activeSync = new Map<number, Promise<SyncOutcome>>()
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -205,9 +205,11 @@ async function syncImpl(userId: number): Promise<SyncOutcome> {
 }
 
 export function syncLocalSales(userId: number): Promise<SyncOutcome> {
-  if (activeSync) return activeSync
-  activeSync = syncImpl(userId).finally(() => { activeSync = null })
-  return activeSync
+  const current = activeSync.get(userId)
+  if (current) return current
+  const promise = syncImpl(userId).finally(() => { activeSync.delete(userId) })
+  activeSync.set(userId, promise)
+  return promise
 }
 
 /** Keep an audit entry; never erase the history of a rejected cash receipt silently. */
