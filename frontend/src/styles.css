@@ -254,3 +254,14 @@
   .invoice-line>b{white-space:normal;text-align:right}
   .invoice-meta{grid-template-columns:1fr 1fr}
 }
+
+
+/* P06 profile polish */
+.profile-photo-input{position:relative;display:grid;gap:10px}
+.profile-file-trigger{display:inline-flex;align-items:center;justify-content:center;gap:10px;align-self:start;padding:12px 18px;border:1px dashed var(--primary);color:var(--primary);background:var(--soft);border-radius:11px;font-size:12px;font-weight:800;transition:background .2s;cursor:pointer}
+.profile-photo-input:hover .profile-file-trigger{background:var(--hover)}
+.profile-photo-input:focus-within .profile-file-trigger{box-shadow:0 0 0 3px rgba(37,99,235,.13)}
+.profile-file-input{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important;padding:0!important}
+.profile-banner-body{align-items:center}
+.profile-banner-title{padding-top:40px}
+@media(max-width:760px){.profile-banner-title{padding-top:26px}}
