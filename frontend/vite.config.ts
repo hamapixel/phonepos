@@ -10,7 +10,7 @@ export default defineConfig({
     workbox: {
       globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
       navigateFallback: '/index.html',
-      navigateFallbackDenylist: [/^\\/api\\//],
+      navigateFallbackDenylist: [new RegExp('^/api/')],
       maximumFileSizeToCacheInBytes: 3000000,
     },
   })],
