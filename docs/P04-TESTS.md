@@ -29,8 +29,12 @@ docker compose up -d --build
 Le service worker précache **les fichiers de production**, pas forcément les ressources générées par le serveur Vite de développement. Pour tester une PWA installable sur localhost :
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.pwa.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.pwa.yml up -d --build --force-recreate --renew-anon-volumes frontend
 ```
+
+Ce démarrage réinstalle les dépendances du frontend pour éviter un ancien volume `node_modules` dépourvu de `vite-plugin-pwa`. Il ne supprime pas la base PostgreSQL.
+
+Vérifiez avec `docker compose -f docker-compose.yml -f docker-compose.pwa.yml logs --tail 40 frontend` que le build PWA se termine puis que `vite preview` écoute sur le port 5173.
 
 Ouvrez http://localhost:8070 avec Internet et chargez les fichiers une première fois ; installez l'app si proposée par le navigateur. Une fois les fichiers mis en cache, le service worker peut afficher l'interface sans réseau. Le backend reste responsable de la validation définitive. Sur un smartphone, **HTTPS** est requis (localhost sur le PC ne donne pas HTTPS au téléphone).
 
