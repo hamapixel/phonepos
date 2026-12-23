@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib.auth import authenticate, password_validation
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.core.paginator import Paginator, EmptyPage
 from django.db.models import F, Q, Sum, Count, DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -211,6 +212,56 @@ class ClientListCreateView(ListCreateAPIView):
         qs = super().get_queryset()
         q = self.request.query_params.get('q', '').strip()
         return qs.filter(Q(name__icontains=q) | Q(phone__icontains=q)) if q else qs
+
+
+class ClientAccountView(APIView):
+    """Invoice-specific receivables and complete payment history for one client."""
+    permission_classes = [SellerOrOwner]
+
+    def get(self, request, pk):
+        client = Client.objects.filter(pk=pk).first()
+        if not client:
+            raise ValidationError({'client': 'Client introuvable.'})
+        all_sales = Sale.objects.filter(client=client, status='confirmed')
+        # Compute the whole account balance BEFORE search/pagination.
+        totals = all_sales.aggregate(total=Coalesce(Sum('total'), Decimal('0'),
+                                                       output_field=DecimalField()),
+                                     paid=Coalesce(Sum('amount_paid'), Decimal('0'),
+                                                      output_field=DecimalField()))
+        all_due = totals['total'] - totals['paid']
+        unpaid_count = all_sales.filter(amount_paid__lt=F('total')).count()
+        invoices = all_sales.select_related('client', 'cashier').prefetch_related(
+            'lines', 'payments__received_by').order_by('-created_at', '-pk')
+        status_filter = request.query_params.get('status', 'all')
+        if status_filter == 'unpaid':
+            invoices = invoices.filter(amount_paid__lt=F('total'))
+        elif status_filter != 'all':
+            raise ValidationError({'status': 'Filtre inconnu.'})
+        query = request.query_params.get('q', '').strip()[:100]
+        if query:
+            invoices = invoices.filter(Q(invoice_number__icontains=query) |
+                                       Q(lines__description__icontains=query)).distinct()
+        try:
+            page_number = int(request.query_params.get('page', '1'))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError({'page': 'Numéro de page invalide.'}) from exc
+        if page_number < 1:
+            raise ValidationError({'page': 'Numéro de page invalide.'})
+        paginator = Paginator(invoices, 10)
+        try:
+            page = paginator.page(page_number)
+        except EmptyPage:
+            raise ValidationError({'page': 'Page introuvable.'})
+        return Response({
+            'client': ClientSerializer(client).data,
+            'debt_total': str(all_due),
+            'invoice_count': all_sales.count(),
+            'unpaid_count': unpaid_count,
+            'results': SaleSerializer(page.object_list, many=True).data,
+            'count': paginator.count,
+            'page': page_number,
+            'pages': paginator.num_pages,
+        })
 
 
 class CatalogView(APIView):
