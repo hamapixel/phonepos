@@ -458,8 +458,7 @@ export default function App(){
     const init=setTimeout(attempt,1200)
     const tick=setInterval(attempt,30000)
     window.addEventListener('online',attempt)
-    window.addEventListener('fonisugu:outbox',attempt)
-    return()=>{clearTimeout(init);clearInterval(tick);window.removeEventListener('online',attempt);window.removeEventListener('fonisugu:outbox',attempt)}
+    return()=>{clearTimeout(init);clearInterval(tick);window.removeEventListener('online',attempt)}
   },[user,runSync,notify])
 
   function login(u:User){sessionStorage.setItem('fonisugu_session_user',JSON.stringify(u));setUser(u);setPage(u.role==='owner'?'dashboard':'pos')}
