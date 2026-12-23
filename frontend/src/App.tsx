@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowDownLeft, ArrowRight, Banknote, Barcode, Box, Boxes, Check,
   ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, CreditCard, LayoutDashboard,
-  Eye, EyeOff, LogOut, Menu, Minus, Moon, PackagePlus, Plus, Printer, ReceiptText, RefreshCw,
+  Eye, EyeOff, LogOut, Menu, Minus, Moon, PackagePlus, Plus, Printer, ReceiptText, RefreshCw, Pencil, FileText,
   ScanLine, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Smartphone,
   Sun, Trash2, UserRound, Users, Wallet, Wifi, WifiOff, X,
 } from 'lucide-react'
 import Scanner from './components/Scanner'
 import ProfilePage from './components/ProfilePage'
+import ClientAccount from './components/ClientAccount'
+import InvoiceDetail from './components/InvoiceDetail'
 import SyncCenter, { ProvisionalReceipt } from './components/SyncCenter'
 import { availableAfterLocalReservations, cacheCatalog, cachedCatalog, cacheClients, cachedClients, listOperations, queueSale, syncLocalSales } from './offline'
 import type { LocalOperation, LocalSalePayload, SyncOutcome } from './offline'
@@ -219,16 +221,23 @@ function POSPage({clients,onSold,onLocalSale,notify,userId}: {clients:Client[];o
 }
 
 function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[];phones:Phone[];onRefresh:()=>Promise<void>;notify:Notify;owner:boolean}) {
-  const [mode,setMode]=useState<'product'|'unit'|'inspect'|'adjust'|null>(null)
-  const emptyProductForm = {kind:'phone',name:'',brand:'',model:'',storage:'',color:'',sale_price:'',purchase_price:'0',stock_quantity:'0',condition:'new',product:'',imei1:'',imei2:'',battery_health:'',original_screen:'true',inspection_notes:'',delta:'',reason:''}
+  const [mode,setMode]=useState<'product'|'edit'|'detail'|'unit'|'inspect'|'adjust'|null>(null)
+  const emptyProductForm = {kind:'phone',name:'',brand:'',model:'',storage:'',color:'',barcode:'',active:'true',min_stock:'3',sale_price:'',purchase_price:'0',stock_quantity:'0',condition:'new',product:'',imei1:'',imei2:'',battery_health:'',original_screen:'true',inspection_notes:'',delta:'',reason:''}
   const [form,setForm]=useState<Record<string,string>>(emptyProductForm)
   const [scanField,setScanField]=useState<'imei1'|'imei2'|null>(null)
   const [selected,setSelected]=useState<Phone|null>(null)
   const [adjustProduct,setAdjustProduct]=useState<Product|null>(null)
+  const [editingProduct,setEditingProduct]=useState<Product|null>(null)
   const [busy,setBusy]=useState(false)
   const update=(field:string,value:string)=>setForm(x=>({...x,[field]:value}))
   const phoneProducts=products.filter(x=>x.kind==='phone')
   const phoneLabel=[form.brand.trim(),form.model.trim(),form.storage.trim(),form.color.trim()].filter(Boolean).join(' · ')
+  function openEdit(product:Product){
+    setEditingProduct(product)
+    setForm({...emptyProductForm,kind:product.kind,name:product.name,brand:product.brand||'',model:product.model||'',storage:product.storage||'',color:product.color||'',barcode:product.barcode||'',active:String(product.active),min_stock:String(product.min_stock),sale_price:product.sale_price,purchase_price:product.purchase_price||'0',condition:product.condition,stock_quantity:String(product.stock_quantity)})
+    setMode('edit')
+  }
+  function openDetail(product:Product){setEditingProduct(product);setMode('detail')}
   function openUnit(productId?:number) {
     setForm(x=>({...x,product:String(productId ?? phoneProducts[0]?.id ?? ''),imei1:'',imei2:''}))
     setMode('unit')
@@ -236,28 +245,27 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
   async function submit(e:React.FormEvent) {
     e.preventDefault();setBusy(true)
     try {
-      if(mode==='product') {
-        const phone=form.kind==='phone'
-        const title=phone
-          ? [form.brand.trim(),form.model.trim(),form.storage.trim(),form.color.trim()].filter(Boolean).join(' · ')
-          : form.name.trim()
-        const created=await api<Product>('/products/',json({
-          kind:form.kind,name:title,
-          brand:phone?form.brand.trim():'',
-          model:phone?form.model.trim():'',
-          storage:phone?form.storage.trim():'',
-          color:phone?form.color.trim():'',
-          condition:phone?form.condition:'new',
+      if(mode==='product'||mode==='edit') {
+        const edit=mode==='edit', phone=form.kind==='phone'
+        const title=phone?([form.brand.trim(),form.model.trim(),form.storage.trim(),form.color.trim()].filter(Boolean).join(' · ')||editingProduct?.name||''):form.name.trim()
+        if(!title){notify('Désignation obligatoire.',true);return}
+        const values={
+          name:title,brand:phone?form.brand.trim():'',model:phone?form.model.trim():'',
+          storage:phone?form.storage.trim():'',color:phone?form.color.trim():'',
+          condition:phone?form.condition:'new',barcode:phone?null:(form.barcode.trim()||null),
+          active:form.active==='true',min_stock:Number(form.min_stock),
           sale_price:Number(form.sale_price),purchase_price:Number(form.purchase_price),
-          stock_quantity:phone?0:Number(form.stock_quantity),
-        }))
-        await onRefresh()
-        if(phone) {
-          openUnit(created.id)
-          notify('Modèle enregistré. Ajoutez maintenant son IMEI avec le scanner ou le clavier.')
-        } else {
-          setMode(null)
-          notify('Accessoire enregistré.')
+        }
+        if(edit){
+          if(!editingProduct){notify('Produit introuvable.',true);return}
+          await api<Product>('/products/'+editingProduct.id+'/',{method:'PATCH',...json(values)})
+          await onRefresh();setMode(null)
+          notify('Produit modifié. Stocks et anciennes factures inchangés.')
+        }else{
+          const created=await api<Product>('/products/',json({...values,kind:form.kind,stock_quantity:phone?0:Number(form.stock_quantity)}))
+          await onRefresh()
+          if(phone){openUnit(created.id);notify('Modèle enregistré. Ajoutez son IMEI.')}
+          else{setMode(null);notify('Accessoire enregistré.')}
         }
         return
       }
@@ -283,9 +291,9 @@ function StockPage({products,phones,onRefresh,notify,owner}: {products:Product[]
   function openInspect(unit:Phone){setSelected(unit);setForm(x=>({...x,battery_health:unit.battery_health?.toString()||'',original_screen:'true',inspection_notes:''}));setMode('inspect')}
   function openAdjust(product:Product){setAdjustProduct(product);setForm(x=>({...x,delta:'',reason:''}));setMode('adjust')}
   return <div className="page-section"><div className="page-head"><div><span className="eyebrow">Catalogue & inventaire</span><h1>Produits & stock</h1><p>Un IMEI par téléphone. Quantités contrôlées pour les accessoires.</p></div>{owner&&<div className="head-actions"><button className="btn secondary" onClick={()=>openUnit()} disabled={!phoneProducts.length}><ScanLine size={17}/> Ajouter un IMEI</button><button className="btn primary" onClick={()=>{setForm({...emptyProductForm});setMode('product')}}><Plus size={18}/> Nouveau produit</button></div>}</div>
-    <div className="panel table-panel"><div className="table-title"><h2>Catalogue</h2><span className="muted">{products.length} références</span></div><div className="responsive-table"><table><thead><tr><th>Produit</th><th>Type</th><th>Prix de vente</th><th>Disponible</th>{owner&&<th>Action</th>}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.brand} {p.storage} {p.condition!=='new'?`· ${p.condition}`:''}</small></td><td><span className="tag">{p.kind==='phone'?'Téléphone':'Accessoire'}</span></td><td>{money(p.sale_price)}</td><td><span className={`qty-tag ${p.available_quantity===0?'zero':''}`}>{p.available_quantity}</span></td>{owner&&<td>{p.kind==='accessory'&&<button className="btn tiny secondary" onClick={()=>openAdjust(p)}>Ajuster stock</button>}</td>}</tr>)}</tbody></table></div>{!products.length&&<div className="empty-state compact">Créez votre premier produit pour commencer.</div>}</div>
+    <div className="panel table-panel"><div className="table-title"><h2>Catalogue</h2><span className="muted">{products.length} références</span></div><div className="responsive-table"><table><thead><tr><th>Produit</th><th>Type</th><th>Prix de vente</th><th>Disponible</th>{owner&&<th>Action</th>}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.brand} {p.storage} {p.condition!=='new'?`· ${p.condition}`:''}</small></td><td><span className="tag">{p.kind==='phone'?'Téléphone':'Accessoire'}</span></td><td>{money(p.sale_price)}</td><td><span className={`qty-tag ${p.available_quantity===0?'zero':''}`}>{p.available_quantity}</span></td>{owner&&<td><div className="product-actions"><button type="button" className="btn tiny secondary" onClick={()=>openDetail(p)}><FileText size={14}/> Détails</button><button type="button" className="btn tiny secondary" onClick={()=>openEdit(p)}><Pencil size={14}/> Modifier</button>{p.kind==='accessory'&&<button type="button" className="btn tiny secondary" onClick={()=>openAdjust(p)}>Ajuster stock</button>}</div></td>}</tr>)}</tbody></table></div>{!products.length&&<div className="empty-state compact">Créez votre premier produit pour commencer.</div>}</div>
     <div className="panel table-panel"><div className="table-title"><h2>Appareils par IMEI</h2><span className="muted">{phones.length} appareils affichés</span></div><div className="responsive-table"><table><thead><tr><th>Appareil</th><th>IMEI</th><th>État</th><th>Statut</th>{owner&&<th>Inspection</th>}</tr></thead><tbody>{phones.map(p=><tr key={p.id}><td><strong>{p.product_name}</strong></td><td className="mono">{p.imei1}</td><td>{p.condition}</td><td><span className={`status ${p.status==='available'?'good':p.status==='sold'?'neutral':'warn'}`}>{p.status==='available'?'Disponible':p.status==='sold'?'Vendu':p.status==='inspection'?'À inspecter':p.status}</span></td>{owner&&<td>{p.status==='inspection'&&<button className="btn tiny secondary" onClick={()=>openInspect(p)}><ClipboardCheck size={15}/> Inspecter</button>}</td>}</tr>)}</tbody></table></div>{!phones.length&&<div className="empty-state compact">Aucun téléphone enregistré.</div>}</div>
-    {mode&&<div className="overlay" role="dialog" aria-modal="true"><div className={mode==='product' ? 'modal product-modal' : 'modal'}><div className="modal-head"><div><span className="eyebrow">Gestion du stock</span><h2>{mode==='product'?'Nouveau produit':mode==='unit'?'Ajouter un téléphone':mode==='inspect'?'Inspection de l’appareil':'Ajustement de stock'}</h2></div><button className="icon-button" onClick={()=>setMode(null)} aria-label="Fermer"><X size={20}/></button></div><form onSubmit={e=>void submit(e)} className="form-stack">
+    {mode&&<div className="overlay" role="dialog" aria-modal="true"><div className={mode==='product' ? 'modal product-modal' : 'modal'}><div className="modal-head"><div><span className="eyebrow">Gestion du stock</span><h2>{mode==='product'?'Nouveau produit':mode==='edit'?'Modifier le produit':mode==='detail'?'Fiche du produit':mode==='unit'?'Ajouter un téléphone':mode==='inspect'?'Inspection de l’appareil':'Ajustement de stock'}</h2></div><button className="icon-button" onClick={()=>setMode(null)} aria-label="Fermer"><X size={20}/></button></div><form onSubmit={e=>void submit(e)} className="form-stack">
       {mode==='product'&&<>
         <label>Type de produit<select value={form.kind} onChange={e=>update('kind',e.target.value)}><option value="phone">Téléphone</option><option value="accessory">Accessoire</option></select></label>
         {form.kind==='phone'?<>
