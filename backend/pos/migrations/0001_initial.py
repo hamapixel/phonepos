@@ -12,14 +12,14 @@ class Migration(migrations.Migration):
     dependencies = [migrations.swappable_dependency(settings.AUTH_USER_MODEL)]
     operations = [
         migrations.CreateModel(name='Client', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('name', models.CharField(max_length=120)),
             ('phone', models.CharField(blank=True, max_length=30)),
             ('address', models.CharField(blank=True, max_length=250)),
             ('created_at', models.DateTimeField(auto_now_add=True)),
         ]),
         migrations.CreateModel(name='Product', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('kind', models.CharField(choices=[('phone','Téléphone'),('accessory','Accessoire')], max_length=15)),
             ('name', models.CharField(max_length=160)),
             ('brand', models.CharField(blank=True, max_length=80)),
@@ -36,7 +36,7 @@ class Migration(migrations.Migration):
             ('created_at', models.DateTimeField(auto_now_add=True)),
         ]),
         migrations.CreateModel(name='ShopSettings', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('name', models.CharField(default='FoniSugu', max_length=120)),
             ('phone', models.CharField(blank=True, max_length=30)),
             ('address', models.CharField(blank=True, max_length=250)),
@@ -44,14 +44,14 @@ class Migration(migrations.Migration):
             ('logo', models.ImageField(blank=True, upload_to='logos/')),
         ]),
         migrations.CreateModel(name='UserProfile', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('role', models.CharField(choices=[('owner','Propriétaire'),('seller','Vendeur'),('technician','Technicien')], default='seller', max_length=20)),
             ('phone', models.CharField(blank=True, max_length=30)),
             ('photo', models.ImageField(blank=True, upload_to='profiles/')),
             ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='pos_profile', to=settings.AUTH_USER_MODEL)),
         ]),
         migrations.CreateModel(name='PhoneUnit', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('imei1', models.CharField(max_length=15, unique=True, validators=[pos.models.validate_imei])),
             ('imei2', models.CharField(blank=True, max_length=15, null=True, unique=True, validators=[pos.models.validate_imei])),
             ('status', models.CharField(choices=[('inspection','En inspection'),('available','Disponible'),('reserved','Réservé'),('repair','En réparation'),('sold','Vendu'),('returned','Retourné')], default='inspection', max_length=20)),
@@ -65,7 +65,7 @@ class Migration(migrations.Migration):
             ('product', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='units', to='pos.product')),
         ]),
         migrations.CreateModel(name='Sale', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('idempotency_key', models.UUIDField(default=uuid.uuid4, editable=False, unique=True)),
             ('invoice_number', models.CharField(blank=True, max_length=40, null=True, unique=True)),
             ('subtotal', models.DecimalField(decimal_places=0, max_digits=13)),
@@ -78,7 +78,7 @@ class Migration(migrations.Migration):
             ('client', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name='sales', to='pos.client')),
         ]),
         migrations.CreateModel(name='SaleLine', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('description', models.CharField(max_length=180)),
             ('imei', models.CharField(blank=True, max_length=15)),
             ('condition', models.CharField(blank=True, max_length=20)),
@@ -90,7 +90,7 @@ class Migration(migrations.Migration):
             ('sale', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='lines', to='pos.sale')),
         ]),
         migrations.CreateModel(name='Payment', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('amount', models.DecimalField(decimal_places=0, max_digits=13)),
             ('method', models.CharField(choices=[('cash','Espèces'),('mobile','Mobile Money'),('other','Autre')], default='cash', max_length=15)),
             ('received_at', models.DateTimeField(auto_now_add=True)),
@@ -98,7 +98,7 @@ class Migration(migrations.Migration):
             ('sale', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='payments', to='pos.sale')),
         ]),
         migrations.CreateModel(name='StockMovement', fields=[
-            ('id', models.BigAutoField(primary_key=True, serialize=False)),
+            ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
             ('delta', models.IntegerField()),
             ('reason', models.CharField(max_length=200)),
             ('created_at', models.DateTimeField(auto_now_add=True)),
