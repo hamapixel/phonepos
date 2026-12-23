@@ -14,6 +14,14 @@ export default defineConfig({
       maximumFileSizeToCacheInBytes: 3000000,
     },
   })],
+  preview: {
+    host: '0.0.0.0',
+    port: 5173,
+    proxy: {
+      '/api': { target: process.env.VITE_API_PROXY || 'http://backend:8000', changeOrigin: true },
+      '/media': { target: process.env.VITE_API_PROXY || 'http://backend:8000', changeOrigin: true },
+    },
+  },
   server: {
     host: '0.0.0.0',
     proxy: {
