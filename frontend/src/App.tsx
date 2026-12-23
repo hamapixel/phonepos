@@ -7,6 +7,9 @@ import {
   Sun, Trash2, Users, Wallet, Wifi, WifiOff, X,
 } from 'lucide-react'
 import Scanner from './components/Scanner'
+import SyncCenter, { ProvisionalReceipt } from './components/SyncCenter'
+import { availableAfterLocalReservations, cacheCatalog, cachedCatalog, cacheClients, cachedClients, listOperations, queueSale, syncLocalSales } from './offline'
+import type { LocalOperation, LocalSalePayload, SyncOutcome } from './offline'
 import { api, auth, dateTime, json, money, unwrap } from './api'
 import type { CartItem, CatalogItem, Client, Dashboard, Page, Phone, Product, Sale, Shop, User } from './types'
 
@@ -16,6 +19,7 @@ const pages: {id: Page; name: string; icon: typeof ShoppingBag}[] = [
   {id: 'stock', name: 'Produits & stock', icon: Boxes},
   {id: 'clients', name: 'Clients', icon: Users},
   {id: 'sales', name: 'Factures & ventes', icon: ReceiptText},
+  {id: 'sync', name: 'Synchronisation', icon: RefreshCw},
   {id: 'settings', name: 'Paramètres', icon: Settings},
 ]
 const defaultShop: Shop = {name:'FoniSugu',phone:'',address:'',footer:'Merci pour votre confiance !'}
@@ -86,7 +90,7 @@ function DashboardPage({data,onGo}: {data:Dashboard|null;onGo:(page:Page)=>void}
   </div>
 }
 
-function POSPage({clients,onSold,notify}: {clients:Client[];onSold:(sale:Sale)=>void;notify:Notify}) {
+function POSPage({clients,onSold,onLocalSale,notify,userId}: {clients:Client[];onSold:(sale:Sale)=>void;onLocalSale:(op:LocalOperation)=>void;notify:Notify;userId:number}) {
   const [query,setQuery] = useState('')
   const [items,setItems] = useState<CatalogItem[]>([])
   const [kind,setKind] = useState<'all'|'phone'|'accessory'>('all')
@@ -101,8 +105,24 @@ function POSPage({clients,onSold,notify}: {clients:Client[];onSold:(sale:Sale)=>
   const [mobileCart,setMobileCart] = useState(false)
   const pendingKey = useRef<string|null>(null)
 
-  const search = useCallback(async (q:string) => setItems(await api<CatalogItem[]>(`/catalog/?q=${encodeURIComponent(q)}`)),[])
-  useEffect(()=>{let live=true; const t=setTimeout(()=>{api<CatalogItem[]>(`/catalog/?q=${encodeURIComponent(query)}`).then(x=>{if(live)setItems(x)}).catch(e=>{if(live)notify((e as Error).message,true)})},220);return ()=>{live=false;clearTimeout(t)}},[query])
+  const search=useCallback(async (q:string):Promise<CatalogItem[]> => {
+    let source: CatalogItem[] = []
+    try {
+      if (!navigator.onLine) throw new TypeError('Hors connexion')
+      source=await api<CatalogItem[]>('/catalog/?q='+encodeURIComponent(q))
+      if(!q) await cacheCatalog(userId,source)
+    } catch(error) {
+      source=await cachedCatalog(userId)
+      if(!source.length) throw new Error('Catalogue local vide. Ouvrez la caisse au moins une fois avec connexion.')
+      const needle=q.toLowerCase().trim()
+      if(needle) source=source.filter(x=>[x.name,x.detail,x.code].some(v=>v.toLowerCase().includes(needle)))
+    }
+    const result=availableAfterLocalReservations(source,await listOperations(userId))
+    setItems(result)
+    return result
+  },[userId])
+  useEffect(()=>{const t=setTimeout(()=>{void search(query).catch(e=>notify((e as Error).message,true))},220);return()=>clearTimeout(t)},[search,query,notify])
+  useEffect(()=>{const update=()=>{void search(query).catch(()=>{})};window.addEventListener('fonisugu:outbox',update);return()=>window.removeEventListener('fonisugu:outbox',update)},[search,query])
   const filtered = items.filter(item=>kind==='all'||item.kind===kind)
   const subtotal = cart.reduce((sum,item)=>sum+item.price*item.quantity,0)
   const safeDiscount = Math.max(0,Number(discount)||0)
@@ -121,21 +141,47 @@ function POSPage({clients,onSold,notify}: {clients:Client[];onSold:(sale:Sale)=>
   }
   function quantity(key:string,delta:number) {pendingKey.current=null;setCart(prev=>prev.map(x=>x.key===key?{...x,quantity:Math.min(x.stock,Math.max(1,x.quantity+delta))}:x))}
   function remove(key:string){pendingKey.current=null;setCart(prev=>prev.filter(x=>x.key!==key))}
-  async function read(code:string){setScanner(false);setQuery(code);try{const results=await api<CatalogItem[]>(`/catalog/?q=${encodeURIComponent(code)}`);const match=results.find(x=>x.code===code);if(match)add(match);else notify('Recherche effectuée : vérifiez les résultats.',true)}catch(e){notify((e as Error).message,true)}}
+  async function read(code:string){
+    setScanner(false);setQuery(code)
+    try{const results=await search(code);const match=results.find(x=>x.code===code)
+      if(match)add(match);else notify('Recherche effectuée : vérifiez les résultats.',true)
+    }catch(e){notify((e as Error).message,true)}
+  }
 
   async function checkout(){
     if(!cart.length){notify('Ajoutez un produit.',true);return}
-    if(!navigator.onLine){notify('Hors connexion : vente serveur indisponible. Le mode hors ligne sera ajouté dans P04.',true);return}
     if(!Number.isInteger(safeDiscount)||safeDiscount>subtotal||!Number.isInteger(paid)||paid<0||paid>total){notify('Remise ou versement invalide.',true);return}
     if(balance>0&&!client){notify('Sélectionnez un client pour enregistrer le reliquat.',true);return}
     const key=pendingKey.current||crypto.randomUUID();pendingKey.current=key
+    const payload:LocalSalePayload={
+      idempotency_key:key,client:client?Number(client):null,discount:safeDiscount,
+      amount_paid:paid,method,items:cart.map(x=>({product_id:x.product_id,phone_unit_id:x.phone_unit_id,quantity:x.quantity}))
+    }
     setBusy(true)
     try{
-      const sale=await api<Sale>('/sales/',json({idempotency_key:key,client:client||null,discount:safeDiscount,amount_paid:paid,method,
-        items:cart.map(x=>({product_id:x.product_id,phone_unit_id:x.phone_unit_id,quantity:x.quantity}))}))
+      let sale:Sale|null=null
+      let localMode=!navigator.onLine
+      if(!localMode) {
+        try {sale=await api<Sale>('/sales/',json(payload))}
+        catch(error) {
+          if(error instanceof TypeError) localMode=true
+          else throw error
+        }
+      }
+      if(localMode) {
+        const clientName=clients.find(c=>String(c.id)===client)?.name||'Client comptoir'
+        const operation=await queueSale(userId,payload,cart,total,clientName)
+        onLocalSale(operation)
+        notify('Vente provisoire enregistrée sur cet appareil. Synchronisation obligatoire.')
+        window.dispatchEvent(new Event('fonisugu:outbox'))
+      } else if(sale) {
+        onSold(sale)
+        notify('Vente '+sale.invoice_number+' enregistrée.')
+      }
       pendingKey.current=null;setCart([]);setDiscount('0');setPartial('');setClient('');setPayMode('full');setMobileCart(false)
-      await search(query);onSold(sale);notify(`Vente ${sale.invoice_number} enregistrée`)
-    }catch(e){notify((e as Error).message,true)}finally{setBusy(false)}
+      await search(query)
+    }catch(e){notify((e as Error).message,true)}
+    finally{setBusy(false)}
   }
 
   const cartPanel = <aside className={`pos-cart panel ${mobileCart?'cart-open':''}`}><div className="cart-heading"><div><span className="eyebrow">Encaissement</span><h2>Panier <span className="count-pill">{cart.reduce((n,x)=>n+x.quantity,0)}</span></h2></div><button className="icon-button cart-close" onClick={()=>setMobileCart(false)} aria-label="Fermer le panier"><X size={19}/></button></div>
@@ -147,7 +193,7 @@ function POSPage({clients,onSold,notify}: {clients:Client[];onSold:(sale:Sale)=>
       {payMode==='partial'&&<label className="field-label">Montant versé<input type="number" min="0" max={total} step="1" value={partial} onChange={e=>{setPartial(e.target.value);pendingKey.current=null}} placeholder="Montant reçu en FCFA"/></label>}
       {payMode!=='credit'&&<label className="field-label">Moyen de paiement<select value={method} onChange={e=>setMethod(e.target.value)}><option value="cash">Espèces</option><option value="mobile">Mobile Money</option><option value="other">Autre</option></select></label>}
       <div className="total-line remaining"><span>Reste à payer</span><strong>{money(Math.max(0,balance))}</strong></div>
-      <button className="btn primary full checkout-button" disabled={busy||!cart.length} onClick={()=>void checkout()}><ShieldCheck size={20}/>{busy?'Validation…':'Valider la vente'} <ArrowRight size={17}/></button><p className="small muted center">Stock décrémenté uniquement après validation.</p>
+      <button className="btn primary full checkout-button" disabled={busy||!cart.length} onClick={()=>void checkout()}><ShieldCheck size={20}/>{busy?'Validation…':'Valider la vente'} <ArrowRight size={17}/></button><p className="small muted center">Hors ligne : justificatif provisoire, stock serveur modifié après synchronisation.</p>
     </div></aside>
 
   return <div className="page-section pos-page"><div className="page-head"><div><span className="eyebrow">Espace de vente</span><h1>Caisse POS</h1><p>Scannez, ajoutez, encaissez. C’est tout.</p></div><div className="head-actions"><span className="soft-chip"><ShieldCheck size={16}/> Vente sécurisée</span></div></div>
