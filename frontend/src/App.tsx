@@ -155,7 +155,7 @@ function POSPage({clients,onSold,onLocalSale,notify,userId}: {clients:Client[];o
     const key=pendingKey.current||crypto.randomUUID();pendingKey.current=key
     const payload:LocalSalePayload={
       idempotency_key:key,client:client?Number(client):null,discount:safeDiscount,
-      amount_paid:paid,method,items:cart.map(x=>({product_id:x.product_id,phone_unit_id:x.phone_unit_id,quantity:x.quantity}))
+      amount_paid:paid,expected_total:total,method,items:cart.map(x=>({product_id:x.product_id,phone_unit_id:x.phone_unit_id,quantity:x.quantity}))
     }
     setBusy(true)
     try{
