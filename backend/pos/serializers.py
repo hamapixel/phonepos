@@ -33,6 +33,11 @@ class ProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'stock_quantity': 'Un téléphone se stocke par IMEI.'})
         if self.instance and self.instance.kind != kind:
             raise serializers.ValidationError({'kind': 'Impossible de changer le type après création.'})
+        if (self.instance and kind == 'phone' and 'condition' in attrs
+                and attrs['condition'] != self.instance.condition
+                and self.instance.units.exists()):
+            raise serializers.ValidationError({'condition':
+                'État verrouillé : des IMEI existent déjà pour ce modèle. Créez une autre référence.'})
         for field in ('sale_price', 'purchase_price'):
             if field in attrs and attrs[field] < 0:
                 raise serializers.ValidationError({field: 'Un prix doit être positif.'})
@@ -95,9 +100,11 @@ class ClientSerializer(serializers.ModelSerializer):
 
 
 class PaymentSerializer(serializers.ModelSerializer):
+    received_by_name = serializers.CharField(source='received_by.username', read_only=True)
+
     class Meta:
         model = Payment
-        fields = ['id', 'amount', 'method', 'received_at']
+        fields = ['id', 'amount', 'method', 'received_at', 'received_by_name']
 
 
 class SaleLineSerializer(serializers.ModelSerializer):
