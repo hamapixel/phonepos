@@ -167,3 +167,69 @@ class POSTests(TestCase):
         self.accessory.refresh_from_db()
         self.assertEqual(self.accessory.stock_quantity, 5)
         self.assertEqual(Sale.objects.count(), 0)
+
+
+    def test_profile_view_and_edit_own_account(self):
+        response = self.client.get('/api/auth/me/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['role'], 'owner')
+        self.assertEqual(response.data['email'], 'owner@example.com')
+        updated = self.client.patch('/api/auth/me/', {
+            'first_name': 'Awa', 'last_name': 'Traore', 'phone': '76000000',
+            'email': 'awa@example.com', 'role': 'seller', 'username': 'hacked',
+        }, format='json')
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.data['first_name'], 'Awa')
+        self.assertEqual(updated.data['phone'], '76000000')
+        self.assertEqual(updated.data['role'], 'owner')
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.is_superuser)
+        self.assertEqual(self.owner.username, 'owner')
+
+    def test_seller_can_edit_only_own_profile(self):
+        token = Token.objects.create(user=self.seller)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+        response = self.client.patch('/api/auth/me/', {'first_name': 'Vendeur', 'role': 'owner'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['role'], 'seller')
+        self.assertEqual(self.owner.first_name, '')
+
+    def test_invalid_profile_email_is_rejected(self):
+        response = self.client.patch('/api/auth/me/', {'email': 'not-an-email'}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_change_requires_current_password_and_revokes_token(self):
+        old_token = Token.objects.get(user=self.owner)
+        bad = self.client.post('/api/auth/change-password/', {
+            'current_password': 'incorrect', 'new_password': 'NewPassword!2026x',
+            'confirm_password': 'NewPassword!2026x',
+        }, format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password('veryStrong12345!'))
+        invalid = self.client.post('/api/auth/change-password/', {
+            'current_password': 'veryStrong12345!', 'new_password': 'short',
+            'confirm_password': 'short',
+        }, format='json')
+        self.assertEqual(invalid.status_code, 400)
+        good = self.client.post('/api/auth/change-password/', {
+            'current_password': 'veryStrong12345!', 'new_password': 'NewPassword!2026x',
+            'confirm_password': 'NewPassword!2026x',
+        }, format='json')
+        self.assertEqual(good.status_code, 200)
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password('NewPassword!2026x'))
+        self.assertFalse(Token.objects.filter(key=old_token.key).exists())
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
+        relogin = self.client.post('/api/auth/login/', {
+            'username': 'owner', 'password': 'NewPassword!2026x'
+        }, format='json')
+        self.assertEqual(relogin.status_code, 200)
+
+    def test_profile_and_password_require_authentication(self):
+        self.client.credentials()
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
+        self.assertEqual(self.client.patch('/api/auth/me/', {'first_name': 'X'}, format='json').status_code, 401)
+        self.assertEqual(self.client.post('/api/auth/change-password/', {
+            'current_password': 'x', 'new_password': 'y', 'confirm_password': 'y'
+        }, format='json').status_code, 401)
