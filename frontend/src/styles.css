@@ -39,3 +39,32 @@
   .imei-input-group{flex-direction:column;align-items:stretch}
   .scan-field-button{width:100%}
 }
+
+
+/* P04 — Synchronisation et justificatif local */
+.sync-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.sync-summary-card{display:flex;align-items:center;gap:15px;padding:20px;min-width:0;color:var(--primary)}
+.sync-summary-card>div{display:grid;gap:5px;color:var(--ink)}
+.sync-summary-card strong{font-size:25px}
+.sync-summary-card span{font-size:11px;color:var(--muted)}
+.sync-list{display:grid;gap:0}
+.sync-entry{padding:17px 2px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:18px}
+.sync-entry:last-child{border-bottom:0}
+.sync-entry-main{min-width:0;display:grid;gap:6px;flex:1}
+.sync-entry-main strong{font-size:12px;overflow-wrap:anywhere}
+.sync-entry-main small{color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.sync-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.sync-error{display:flex;gap:7px;align-items:flex-start;color:#c4771a;font-size:11px;max-width:500px;overflow-wrap:anywhere}
+.sync-error svg{flex-shrink:0}
+.provisional-banner{display:grid;gap:6px;text-align:center;margin:22px 0;padding:14px;border:2px solid #ae6023;color:#984814;background:#fff6e6}
+.provisional-banner strong{font-size:16px;letter-spacing:.4px}
+.provisional-banner span{font-size:10px;font-weight:700;line-height:1.5}
+.provisional-paper .receipt-title span{font-size:9px;overflow-wrap:anywhere}
+.provisional-paper .receipt-footer{margin-top:34px}
+@media(max-width:760px){
+  .sync-summary{grid-template-columns:1fr 1fr}
+  .sync-entry{align-items:stretch;flex-direction:column;gap:12px}
+  .sync-actions{justify-content:flex-start}
+  .provisional-paper .receipt-info{flex-direction:column}
+}
+@media(max-width:450px){.sync-summary{grid-template-columns:1fr}.sync-summary-card{padding:13px 17px}}

@@ -1,0 +1,7 @@
+# Local production-build preview for testing service worker / offline mode.
+# Keep npm dependencies in sync even when the /app/node_modules Docker volume
+# was originally created before vite-plugin-pwa was added to package.json.
+# Use: docker compose -f docker-compose.yml -f docker-compose.pwa.yml up -d --build --force-recreate --renew-anon-volumes frontend
+services:
+  frontend:
+    command: sh -c "npm install --no-audit --no-fund && npm run build && npm run preview -- --host 0.0.0.0 --port 5173"

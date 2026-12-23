@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 from django.contrib.auth import authenticate
 from django.db import transaction
@@ -6,7 +7,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -180,6 +181,54 @@ class SaleListCreateView(APIView):
         sale, created = make_sale(request.data, request.user)
         sale = Sale.objects.select_related('client', 'cashier').prefetch_related('lines', 'payments').get(pk=sale.pk)
         return Response(SaleSerializer(sale).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class OfflineSaleSyncView(APIView):
+    """Synchronize provisional local sales, one server transaction per operation.
+
+    The client must reuse each idempotency_key on retries. A rejected sale never
+    decrements server stock, and is left for explicit resolution on the device.
+    """
+    permission_classes = [SellerOrOwner]
+
+    def post(self, request):
+        operations = request.data.get('operations') if isinstance(request.data, dict) else None
+        if not isinstance(operations, list) or len(operations) == 0 or len(operations) > 20:
+            raise ValidationError({'operations': 'Envoyez entre 1 et 20 ventes locales.'})
+
+        results = []
+        for operation in operations:
+            if not isinstance(operation, dict):
+                raise ValidationError({'operations': 'Chaque opération doit être un objet.'})
+            key = operation.get('idempotency_key')
+            try:
+                uuid.UUID(str(key))
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValidationError({'idempotency_key': 'UUID obligatoire sur chaque opération.'}) from exc
+
+            try:
+                # A changed catalogue price must not silently turn a paid local sale
+                # into a different debt. The validation and stock mutations roll
+                # back together when the server total differs.
+                expected = money(operation.get('expected_total'), 'expected_total')
+                with transaction.atomic():
+                    sale, created = make_sale(operation, request.user)
+                    if sale.total != expected:
+                        raise ValidationError({'expected_total': 'Prix modifié depuis la vente locale. Corrigez la transaction.'})
+                    sale = Sale.objects.select_related('client', 'cashier').prefetch_related('lines', 'payments').get(pk=sale.pk)
+                results.append({'idempotency_key': str(key), 'state': 'accepted',
+                                'replayed': not created, 'sale': SaleSerializer(sale).data})
+            except (ValidationError, PermissionDenied) as exc:
+                detail = exc.detail
+                if isinstance(detail, dict):
+                    message = '; '.join(f'{field}: {value}' for field, value in detail.items())
+                elif isinstance(detail, list):
+                    message = '; '.join(str(item) for item in detail)
+                else:
+                    message = str(detail)
+                results.append({'idempotency_key': str(key), 'state': 'conflict',
+                                'reason': message[:600]})
+        return Response({'results': results})
 
 
 class SaleDetailView(RetrieveAPIView):
