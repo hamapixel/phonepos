@@ -234,3 +234,84 @@ class POSTests(TestCase):
         self.assertEqual(self.client.post('/api/auth/change-password/', {
             'current_password': 'x', 'new_password': 'y', 'confirm_password': 'y'
         }, format='json').status_code, 401)
+
+
+    def test_client_account_shows_independent_invoice_balances_and_payments(self):
+        first = self.sale(self.accessory_line(2), 3000, self.customer.pk)
+        second = self.sale(self.accessory_line(1), 1000, self.customer.pk)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        paid = self.client.post(f"/api/sales/{first.data['id']}/payments/", {
+            'amount': 2000, 'method': 'cash'}, format='json')
+        self.assertEqual(paid.status_code, 200)
+        response = self.client.get(f'/api/clients/{self.customer.pk}/account/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['invoice_count'], 2)
+        self.assertEqual(response.data['unpaid_count'], 2)
+        self.assertEqual(int(response.data['debt_total']), 9000)
+        invoices = {x['id']: x for x in response.data['results']}
+        self.assertEqual(int(invoices[first.data['id']]['balance']), 5000)
+        self.assertEqual(int(invoices[second.data['id']]['balance']), 4000)
+        self.assertEqual(len(invoices[first.data['id']]['payments']), 2)
+        self.assertEqual(len(invoices[second.data['id']]['payments']), 1)
+        self.assertEqual(invoices[first.data['id']]['payments'][-1]['received_by_name'], 'owner')
+
+    def test_client_account_search_and_status_do_not_change_total_debt(self):
+        first = self.sale(self.accessory_line(2), 10000, self.customer.pk)
+        second = self.sale(self.accessory_line(1), 1000, self.customer.pk)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        url = f'/api/clients/{self.customer.pk}/account/'
+        unpaid = self.client.get(url, {'status': 'unpaid', 'q': second.data['invoice_number']})
+        self.assertEqual(unpaid.status_code, 200)
+        self.assertEqual(unpaid.data['count'], 1)
+        self.assertEqual(unpaid.data['unpaid_count'], 1)
+        self.assertEqual(int(unpaid.data['debt_total']), 4000)
+        self.assertEqual(unpaid.data['results'][0]['id'], second.data['id'])
+        self.assertEqual(self.client.get(url, {'status': 'invalid'}).status_code, 400)
+        self.assertEqual(self.client.get(url, {'page': '0'}).status_code, 400)
+
+    def test_client_account_is_paginated_and_authenticated(self):
+        url = f'/api/clients/{self.customer.pk}/account/'
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.get('/api/clients/999999/account/').status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_product_edit_preserves_stock_and_sale_snapshot(self):
+        first = self.sale(self.accessory_line(1), 5000)
+        self.assertEqual(first.status_code, 201)
+        edited = self.client.patch(f'/api/products/{self.accessory.pk}/', {
+            'name': 'Chargeur 20 W', 'sale_price': 6200, 'purchase_price': 2700,
+            'stock_quantity': 99, 'kind': 'accessory', 'active': True
+        }, format='json')
+        self.assertEqual(edited.status_code, 200)
+        self.accessory.refresh_from_db()
+        self.assertEqual(self.accessory.stock_quantity, 4)
+        self.assertEqual(int(self.accessory.sale_price), 6200)
+        old_sale = Sale.objects.get(pk=first.data['id'])
+        old_line = old_sale.lines.get()
+        self.assertEqual(old_line.description, 'Chargeur')
+        self.assertEqual(int(old_line.unit_price), 5000)
+        self.assertEqual(int(old_sale.total), 5000)
+        second = self.sale(self.accessory_line(1), 6200)
+        self.assertEqual(second.status_code, 201)
+
+    def test_product_edit_refuses_kind_change_and_phone_state_change_with_imei(self):
+        kind = self.client.patch(f'/api/products/{self.accessory.pk}/', {
+            'kind': 'phone'}, format='json')
+        self.assertEqual(kind.status_code, 400)
+        state = self.client.patch(f'/api/products/{self.phone.pk}/', {
+            'condition': 'new'}, format='json')
+        self.assertEqual(state.status_code, 400)
+        unchanged = self.client.patch(f'/api/products/{self.phone.pk}/', {
+            'name': 'iPhone 13 · 128 Go', 'condition': 'used', 'sale_price': 155000
+        }, format='json')
+        self.assertEqual(unchanged.status_code, 200)
+        self.assertEqual(int(unchanged.data['sale_price']), 155000)
+
+    def test_seller_cannot_edit_product(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {Token.objects.create(user=self.seller).key}')
+        denied = self.client.patch(f'/api/products/{self.accessory.pk}/', {
+            'sale_price': 100}, format='json')
+        self.assertEqual(denied.status_code, 403)
